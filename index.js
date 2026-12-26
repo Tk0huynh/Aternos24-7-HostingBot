@@ -36,7 +36,8 @@ loadConfig();
 const config = getConfig();
 
 // Warn about the default dashboard password
-if (!config.dashboard || !config.dashboard.password || config.dashboard.password === 'changeme') {
+if (!process.env.DASHBOARD_PASSWORD &&
+    (!config.dashboard || !config.dashboard.password || config.dashboard.password === 'changeme')) {
   console.log('');
   console.log('  ============================================================');
   console.log('   [SECURITY] Dashboard password is the default "changeme"!');
