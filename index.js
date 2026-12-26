@@ -35,18 +35,6 @@ initConsoleCapture();
 loadConfig();
 const config = getConfig();
 
-// Warn about the default dashboard password
-if (!process.env.DASHBOARD_PASSWORD &&
-    (!config.dashboard || !config.dashboard.password || config.dashboard.password === 'changeme')) {
-  console.log('');
-  console.log('  ============================================================');
-  console.log('   [SECURITY] Dashboard password is the default "changeme"!');
-  console.log('   Change it in settings.json -> dashboard.password');
-  console.log('   or from the panel: Settings -> Dashboard Security.');
-  console.log('  ============================================================');
-  console.log('');
-}
-
 // Create the bot manager
 const botManager = new BotManager(config, notify);
 
@@ -139,7 +127,7 @@ console.log(`   Server          : ${config.server.ip}:${config.server.port}`);
 console.log(`   Bot username    : ${config['bot-account'].username}`);
 console.log(`   MC Version      : ${config.server.version || 'auto-detect'}`);
 console.log(`   Auto-Reconnect  : ${config.utils['auto-reconnect'] ? 'Enabled' : 'Disabled'}`);
-console.log(`   Dashboard       : ${config.dashboard && config.dashboard.enabled ? 'Enabled (password protected)' : 'Disabled'}`);
+console.log(`   Dashboard       : ${config.dashboard && config.dashboard.enabled ? 'Enabled (no password)' : 'Disabled'}`);
 console.log(`   Discord notify  : ${discordLog.isConfigured(config.discord) ? 'Enabled' : 'Disabled'}`);
 console.log(`   Telegram notify : ${config.telegram && config.telegram.enabled ? 'Enabled' : 'Disabled'}`);
 console.log(`   Settings file   : ${SETTINGS_PATH}${DATA_DIR ? ' (persistent)' : ''}`);

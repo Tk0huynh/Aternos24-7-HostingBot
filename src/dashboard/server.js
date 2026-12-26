@@ -13,7 +13,6 @@ const fs = require('fs');
 const { log } = require('../utils/logger');
 const { botState, bus, snapshot, emitState, pushChat } = require('../state');
 const discordLog = require('../notifications/discord');
-const auth = require('./auth');
 const { formatUptime } = require('../utils/helpers');
 const { DATA_DIR } = require('../config');
 
@@ -92,8 +91,7 @@ function startDashboard(config, botManager, saveConfigFn) {
   <div class="card">
     <h2>Step 4: Control Panel</h2>
     <ol>
-      <li>Open your Render URL - you'll see the login screen.</li>
-      <li>Default password: <code>changeme</code> (set your own in settings.json &rarr; <code>dashboard.password</code> or from the Settings tab).</li>
+      <li>Open your app's URL - the panel opens straight away, with no password.</li>
       <li>From the panel you can connect/disconnect the bot, send chat, watch the console live and edit settings.</li>
     </ol>
   </div>
@@ -101,15 +99,6 @@ function startDashboard(config, botManager, saveConfigFn) {
 </body>
 </html>`);
   });
-
-  // ---------- auth ----------
-
-  app.post('/api/login', auth.loginHandler);
-  app.post('/api/logout', auth.logoutHandler);
-  app.get('/api/session', auth.sessionHandler);
-
-  // Everything below requires a valid session
-  app.use('/api', auth.authMiddleware());
 
   // ---------- bot control API ----------
 

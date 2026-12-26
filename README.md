@@ -8,7 +8,7 @@ Perfect for SMPs or small multiplayer servers that shut down when no players are
 
 ## ✨ What's New in v3.0
 
-*    **🖥️ Advanced Web Panel** — login-protected control dashboard on your hosted domain:
+*    **🖥️ Advanced Web Panel** — control dashboard on your hosted domain:
      *    Connect / Disconnect (pull the bot out of the server) / Reconnect with one click
      *    Live server chat feed + send messages & commands from the browser
      *    Live console stream (realtime, via Server-Sent Events)
@@ -27,7 +27,7 @@ Perfect for SMPs or small multiplayer servers that shut down when no players are
 *    **📲 Telegram Notifications** — get pinged on connect / disconnect / kick
 *    **🔔 Discord Notifications** — same reliable webhook system as before
 *    **🧩 Modular Codebase** — split into clean modules (bot manager, modules, notifications, dashboard)
-*    **🛡️ Hardened** — session auth with rate-limited login, crash recovery, leak-safe interval registry
+*    **🛡️ Hardened** — crash recovery, leak-safe interval registry
 
 ### Carried over from v2.x
 
@@ -78,8 +78,6 @@ Set it as the `DISCORD_WEBHOOK_URL` variable on the service. The bot then logs c
 disconnects, kicks and in-game chat to that channel. It also pings `@everyone` when the server
 comes online, or has been unreachable for 3 minutes.
 
-Set `DASHBOARD_PASSWORD` to choose the web panel's password without committing it.
-
 ---
 
 ## 🚀 Setup Guide
@@ -93,9 +91,7 @@ We have made setup super easy! Check out the guide below:
 ## 🖥️ Using the Web Panel
 
 1. Open your Render URL (or `http://localhost:5000` locally).
-2. Log in with your dashboard password.
-   *   **Default password: `changeme`** — ⚠️ change it immediately!
-   *   Change it in `settings.json` → `dashboard.password`, or from the panel: **Settings → Dashboard Security → Save**.
+2. The panel has **no password**: anyone who has the address can control the bot.
 3. Use the tabs:
    *   **Overview** — live status, controls (Connect / Disconnect / Reconnect), players, history, errors.
    *   **Live View** — 🎮 manual control + 🌍 real 3D world view! Click **Load 3D View** to see the world through the bot's eyes (first load takes a few seconds). Click **Take Control** to drive the bot: `WASD` to move, mouse on the radar to look around, left-click to attack, right-click to use the held item, number keys `1`–`9` to pick hotbar slots.
@@ -155,7 +151,6 @@ Set `discord.enabled` to `true` and paste your webhook URL into `discord.webhook
 | `bot-account.type` | `offline` | `offline` (cracked) / `microsoft` / `mojang` |
 | `utils.auto-auth.password` | — | Auth password for AuthMe-style plugins |
 | `utils.chat-messages` | — | Auto chat messages + repeat delay (seconds) |
-| `dashboard.password` | `changeme` | **Web panel password — change it!** |
 | `discord.enabled` | `false` | Discord webhook notifications |
 | `telegram.enabled` | `false` | Telegram notifications |
 
@@ -165,7 +160,7 @@ Set `discord.enabled` to `true` and paste your webhook URL into `discord.webhook
 
 This project is not affiliated with Aternos, Mojang, or Microsoft. Use at your own risk. Misuse may violate platform terms of service. This bot does not bypass Aternos queue limits; it only keeps the server active once it is online.
 
-> 🔐 **Security note:** `settings.json` contains your passwords (auth password, panel password). If you fork this into a **public** repository, consider keeping those fields empty and setting them via the panel after deployment, or keep the repo private.
+> 🔐 **Security note:** `settings.json` contains your passwords (auth password). If you fork this into a **public** repository, consider keeping those fields empty and setting them via the panel after deployment, or keep the repo private.
 
 ---
 

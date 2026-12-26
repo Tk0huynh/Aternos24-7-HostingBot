@@ -8,23 +8,8 @@
 </head>
 <body>
 
-  <!-- ============ LOGIN VIEW ============ -->
-  <div id="login-view" class="login-wrap hidden">
-    <div class="login-card">
-      <div class="login-logo">🤖</div>
-      <h1 id="login-title">Bot Control Panel</h1>
-      <p class="login-sub">Enter your dashboard password to continue</p>
-      <form id="login-form">
-        <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" autofocus>
-        <button type="submit" class="btn btn-primary btn-block">Unlock Panel</button>
-        <div id="login-error" class="login-error hidden"></div>
-      </form>
-      <a href="/tutorial" class="login-guide">📘 Setup Guide</a>
-    </div>
-  </div>
-
   <!-- ============ MAIN PANEL ============ -->
-  <div id="main-view" class="hidden">
+  <div id="main-view">
     <header class="topbar">
       <div class="topbar-left">
         <span class="logo">🤖</span>
@@ -36,7 +21,6 @@
       <div class="topbar-right">
         <span id="app-version" class="app-version"></span>
         <span id="uptime-label" class="topbar-uptime">0h 0m 0s</span>
-        <button id="logout-btn" class="btn btn-ghost btn-sm">Logout</button>
       </div>
     </header>
 
