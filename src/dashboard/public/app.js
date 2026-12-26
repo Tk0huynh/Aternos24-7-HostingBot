@@ -855,6 +855,9 @@ function drawRadar(s) {
   const W = cv.width, H = cv.height;
   const cx = W / 2, cy = H / 2;
   const radius = Math.min(W, H) / 2 - 6;
+  // The canvas has no size while the Live tab is hidden; arc() throws on a
+  // negative radius, which would abort the rest of the panel update.
+  if (radius <= 0) return;
 
   ctx.clearRect(0, 0, W, H);
 
