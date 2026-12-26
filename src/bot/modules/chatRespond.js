@@ -3,7 +3,6 @@
 /**
  * Chat module - logs chat, mirrors to Discord/Telegram (optional) and
  * responds to basic greetings / !tp commands.
- * Every incoming chat line is also pushed to the dashboard chat feed.
  */
 
 function init(bot, mcData, defaultMove, ctx) {

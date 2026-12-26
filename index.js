@@ -5,31 +5,24 @@
  *  Minecraft AFK Bot v3.0 - Advanced Edition
  * ============================================================
  *  Modular architecture:
- *    src/config.js            - settings loader (defaults merge + save)
- *    src/state.js             - central state + event bus
- *    src/utils/logger.js      - logging with dashboard console capture
+ *    src/config.js            - settings loader (defaults merge)
+ *    src/state.js             - shared bot state
+ *    src/utils/logger.js      - logging
  *    src/bot/botManager.js    - bot lifecycle & reconnection engine
  *    src/bot/modules/*        - in-game modules (anti-afk, combat, ...)
  *    src/notifications/*      - Discord webhook + Telegram
- *    src/dashboard/*          - advanced web control panel (auth + SSE)
- *    src/keepalive.js         - Render self-ping + memory monitor
+ *    src/keepalive.js         - memory monitor
  *
  *  Entry point: wires everything together and installs crash recovery.
  */
 
-const { loadConfig, getConfig, DATA_DIR, SETTINGS_PATH } = require('./src/config');
-const { initConsoleCapture, log } = require('./src/utils/logger');
-const { botState, pushError, pushHistory } = require('./src/state');
+const { loadConfig, getConfig, SETTINGS_PATH } = require('./src/config');
+const { botState } = require('./src/state');
 const { BotManager } = require('./src/bot/botManager');
 const { notify } = require('./src/notifications');
 const discordLog = require('./src/notifications/discord');
-const { startDashboard } = require('./src/dashboard/server');
-const { startSelfPing, startMemoryMonitor } = require('./src/keepalive');
-const liveViewer = require('./src/bot/liveViewer');
+const { startMemoryMonitor } = require('./src/keepalive');
 const readline = require('readline');
-
-// Capture every console.log into the dashboard feed
-initConsoleCapture();
 
 // Load settings (merged with defaults)
 loadConfig();
@@ -38,20 +31,7 @@ const config = getConfig();
 // Create the bot manager
 const botManager = new BotManager(config, notify);
 
-// Start the advanced web dashboard
-const dash = startDashboard(config, botManager, require('./src/config').saveConfig);
-
-// Mount the real 3D live viewer on the SAME server/port (/viewer path)
-if (config['live-viewer'] && config['live-viewer'].enabled !== false) {
-  try {
-    liveViewer.attachServer(dash.app, dash.server);
-  } catch (e) {
-    log('Viewer', `Failed to mount 3D viewer: ${e.message}`);
-  }
-}
-
-// Keep-alive systems (Render self-ping + memory logging)
-startSelfPing();
+// Memory logging
 startMemoryMonitor();
 
 // ---------- Console commands (works locally; harmless on Render) ----------
@@ -89,7 +69,6 @@ if (config.modules && config.modules['console-commands']) {
 process.on('uncaughtException', (err) => {
   const msg = (err && err.message) || 'Unknown';
   console.log(`[FATAL] Uncaught Exception: ${msg}`);
-  pushError({ type: 'uncaught', message: msg });
 
   const isNetworkError = msg.includes('PartialReadError') || msg.includes('ECONNRESET') ||
     msg.includes('EPIPE') || msg.includes('ETIMEDOUT') || msg.includes('timed out') ||
@@ -99,14 +78,13 @@ process.on('uncaughtException', (err) => {
     console.log('[FATAL] Known network/protocol error - recovering gracefully...');
   }
 
-  if (config.utils && config.utils['auto-reconnect'] && !botState.manualStop) {
+  if (config.utils && config.utils['auto-reconnect']) {
     botManager.crashRecover(isNetworkError);
   }
 });
 
 process.on('unhandledRejection', (reason) => {
   console.log(`[FATAL] Unhandled Rejection: ${reason}`);
-  pushError({ type: 'rejection', message: String(reason) });
 });
 
 process.on('SIGTERM', () => {
@@ -127,21 +105,12 @@ console.log(`   Server          : ${config.server.ip}:${config.server.port}`);
 console.log(`   Bot username    : ${config['bot-account'].username}`);
 console.log(`   MC Version      : ${config.server.version || 'auto-detect'}`);
 console.log(`   Auto-Reconnect  : ${config.utils['auto-reconnect'] ? 'Enabled' : 'Disabled'}`);
-console.log(`   Dashboard       : ${config.dashboard && config.dashboard.enabled ? 'Enabled (no password)' : 'Disabled'}`);
 console.log(`   Discord notify  : ${discordLog.isConfigured(config.discord) ? 'Enabled' : 'Disabled'}`);
 console.log(`   Telegram notify : ${config.telegram && config.telegram.enabled ? 'Enabled' : 'Disabled'}`);
-console.log(`   Settings file   : ${SETTINGS_PATH}${DATA_DIR ? ' (persistent)' : ''}`);
+console.log(`   Settings file   : ${SETTINGS_PATH}`);
 console.log('='.repeat(56));
 
-if (!DATA_DIR) {
-  console.log('');
-  console.log('   [WARN] No persistent volume attached - settings changes made in the');
-  console.log('          panel will be LOST on every restart / redeploy!');
-  console.log('          On Railway: attach a Volume mounted at /data to keep them.');
-}
 console.log('');
-
-pushHistory({ event: 'startup', detail: `Bot v3.0 started -> ${config.server.ip}:${config.server.port}` });
 
 // Start the bot
 botManager.createBot();

@@ -4,14 +4,6 @@
  * Shared helpers.
  */
 
-// Format seconds as "1h 2m 3s"
-function formatUptime(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  return `${h}h ${m}m ${s}s`;
-}
-
 // Format a timestamp as HH:MM:SS
 function formatTime(ts) {
   const d = new Date(ts);
@@ -28,4 +20,4 @@ function randomInt(min, max) {
   return min + Math.floor(Math.random() * (max - min + 1));
 }
 
-module.exports = { formatUptime, formatTime, clamp, randomInt };
+module.exports = { formatTime, clamp, randomInt };

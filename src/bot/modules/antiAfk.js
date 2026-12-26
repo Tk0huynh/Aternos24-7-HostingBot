@@ -2,7 +2,7 @@
 
 /**
  * Anti-AFK module - arm swinging, hotbar cycling, teabagging, micro-walk, sneak.
- * All config values are read LIVE inside callbacks so dashboard changes apply instantly.
+ * All config values are read LIVE inside callbacks on every tick.
  */
 const { randomInt } = require('../../utils/helpers');
 
