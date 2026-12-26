@@ -326,7 +326,7 @@ function startDashboard(config, botManager, saveConfigFn) {
 
   // ---------- listen with port fallback ----------
 
-  const PORT = process.env.PORT || 5000;
+  const PORT = process.env.PORT || 3000;
   const server = app.listen(PORT, '0.0.0.0', () => {
     log('Server', `Dashboard ready on port ${server.address().port}`);
   });
