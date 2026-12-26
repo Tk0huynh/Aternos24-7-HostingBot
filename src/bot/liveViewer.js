@@ -24,7 +24,6 @@ const compression = require('compression');
 const { WorldView } = require('prismarine-viewer/viewer/lib/worldView');
 const { log } = require('../utils/logger');
 const { getConfig } = require('../config');
-const { isAuthed } = require('../dashboard/auth');
 
 // The viewer's static web client lives inside the npm package
 const VIEWER_PUBLIC = path.join(
@@ -47,11 +46,6 @@ class LiveViewer {
     // Static client files (three.js bundle, textures, block states)
     expressApp.use(
       '/viewer',
-      (req, res, next) => {
-        // Page-level auth: same session cookie as the dashboard
-        if (!isAuthed(req.headers.cookie)) return res.status(401).send('Unauthorized - log in to the panel first');
-        next();
-      },
       compression(),
       express.static(VIEWER_PUBLIC)
     );
@@ -61,12 +55,6 @@ class LiveViewer {
       perMessageDeflate: { threshold: 16 * 1024 }, // chunk JSON compresses very well
       pingInterval: 25000,
       pingTimeout: 60000
-    });
-
-    // Handshake auth - reject sockets without a valid dashboard session
-    this.io.use((socket, next) => {
-      if (isAuthed(socket.handshake.headers.cookie)) return next();
-      next(new Error('unauthorized'));
     });
 
     this.io.on('connection', (socket) => this.onConnection(socket));

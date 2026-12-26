@@ -15,64 +15,16 @@ const state = {
 
 /* ============ Boot: check session ============ */
 document.addEventListener('DOMContentLoaded', async () => {
-  wireLogin();
   wireTabs();
   wireControls();
   wireChat();
   wireSettings();
   wireLiveView();
 
-  try {
-    const r = await fetch('/api/session');
-    if (r.ok) showMain();
-    else showLogin();
-  } catch (e) {
-    showLogin();
-  }
+  showMain();
 });
 
-/* ============ Login ============ */
-function wireLogin() {
-  $('login-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const errBox = $('login-error');
-    errBox.classList.add('hidden');
-    try {
-      const r = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: $('login-password').value })
-      });
-      const data = await r.json();
-      if (r.ok) {
-        $('login-password').value = '';
-        showMain();
-      } else {
-        errBox.textContent = data.error || 'Login failed';
-        errBox.classList.remove('hidden');
-      }
-    } catch (err) {
-      errBox.textContent = 'Server unreachable';
-      errBox.classList.remove('hidden');
-    }
-  });
-
-  $('logout-btn').addEventListener('click', async () => {
-    await fetch('/api/logout', { method: 'POST' });
-    location.reload();
-  });
-}
-
-function showLogin() {
-  $('login-view').classList.remove('hidden');
-  $('main-view').classList.add('hidden');
-  if (state.es) { state.es.close(); state.es = null; }
-  if (state.statusTimer) { clearInterval(state.statusTimer); state.statusTimer = null; }
-}
-
 function showMain() {
-  $('login-view').classList.add('hidden');
-  $('main-view').classList.remove('hidden');
   connectSSE();
   loadSettings();
   state.statusTimer = setInterval(pollStatus, 5000); // backup polling (SSE is primary)
@@ -126,7 +78,6 @@ function connectSSE() {
 async function pollStatus() {
   try {
     const r = await fetch('/api/status');
-    if (r.status === 401) return showLogin();
     const data = await r.json();
     applyState(data);
     renderHistory(data.history || []);
@@ -245,7 +196,6 @@ function wireControls() {
 async function botAction(url, okMsg) {
   try {
     const r = await fetch(url, { method: 'POST' });
-    if (r.status === 401) return showLogin();
     const data = await r.json();
     toast(data.message || okMsg);
     setTimeout(pollStatus, 800);
@@ -268,7 +218,6 @@ function wireChat() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message })
       });
-      if (r.status === 401) return showLogin();
       const data = await r.json();
       if (!data.ok) toast(data.error || 'Failed to send');
     } catch (err) {
@@ -425,11 +374,6 @@ const SETTING_SECTIONS = [
       ['live-viewer.view-distance', 'View distance (2-8 chunks, higher = more RAM)', 'number'],
       ['live-viewer.max-clients', 'Max simultaneous viewers', 'number']
     ]
-  },
-  {
-    title: 'Dashboard Security', keys: [
-      ['dashboard.password', 'Panel password (change it!)', 'text']
-    ]
   }
 ];
 
@@ -450,7 +394,6 @@ function setVal(obj, path, value) {
 async function loadSettings() {
   try {
     const r = await fetch('/api/settings');
-    if (r.status === 401) return showLogin();
     const cfg = await r.json();
     state.settingsCache = cfg;
     renderSettings(cfg);
@@ -552,7 +495,6 @@ function wireSettings() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(collectSettings())
       });
-      if (r.status === 401) return showLogin();
       const data = await r.json();
       msgBox.textContent = data.message || (data.ok ? 'Saved' : 'Save failed');
       msgBox.className = 'settings-msg ' + (data.ok ? (data.needsReconnect ? 'warn' : 'ok') : 'err');
