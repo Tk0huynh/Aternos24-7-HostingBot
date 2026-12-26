@@ -95,11 +95,6 @@
       "errors": false
     }
   },
-  "dashboard": {
-    "enabled": true,
-    "password": "changeme",
-    "title": "Aternos Bot Panel"
-  },
   "chat": {
     "respond": true
   }

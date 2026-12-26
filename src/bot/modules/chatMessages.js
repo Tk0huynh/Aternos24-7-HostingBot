@@ -2,8 +2,7 @@
 
 /**
  * Chat Messages module - repeats configured messages in the server chat.
- * Reads the message list LIVE from config so edits from the dashboard
- * take effect on the very next tick without a restart.
+ * The message list is read from config on every tick.
  */
 
 function init(bot, mcData, defaultMove, ctx) {

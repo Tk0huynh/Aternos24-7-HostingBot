@@ -32,7 +32,7 @@ function offline(config, delayMs = OFFLINE_AFTER_MS) {
   if (last === 'offline' || offlineTimer) return;
   offlineTimer = setTimeout(() => {
     offlineTimer = null;
-    if (botState.manualStop || botState.connected) return;
+    if (botState.connected) return;
     last = 'offline';
     discord.announce(config.discord, `@everyone 🔴 Server **OFFLINE**: \`${address(config)}\``);
   }, delayMs);
