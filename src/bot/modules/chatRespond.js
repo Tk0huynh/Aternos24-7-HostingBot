@@ -16,9 +16,9 @@ function init(bot, mcData, defaultMove, ctx) {
 
     try {
       // Optional mirror of chat to Discord
-      const dEvents = (config.discord && config.discord.events) || {};
-      if (config.discord && config.discord.enabled && dEvents.chat) {
-        require('../../notifications').notify(config, 'info', `💬 **${username}**: ${message}`);
+      const discord = require('../../notifications/discord');
+      if (discord.wants(config.discord, 'chat')) {
+        discord.send(config.discord, `💬 **${username}**: ${message}`);
       }
 
       if (config.chat && config.chat.respond) {
