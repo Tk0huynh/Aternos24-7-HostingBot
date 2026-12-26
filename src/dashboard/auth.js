@@ -110,7 +110,8 @@ function loginHandler(req, res) {
 
   // Read the current password live from config (dashboard edits apply instantly)
   const dash = getConfig().dashboard || {};
-  const expected = dash.password || 'changeme';
+  // DASHBOARD_PASSWORD (a service variable) wins over settings.json
+  const expected = process.env.DASHBOARD_PASSWORD || dash.password || 'changeme';
   if (!timingSafeEqualStr(password, expected)) {
     recordFailedLogin(ip);
     log('Dashboard', `Failed login attempt from ${ip}`);

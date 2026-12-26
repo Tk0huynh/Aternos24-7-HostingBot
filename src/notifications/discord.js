@@ -59,24 +59,33 @@ function flush() {
     description += `\n${queue.shift().content}`;
   }
 
-  post(discord, description, color);
+  post(discord, {
+    // Log lines (including player chat) must never ping anyone
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      description,
+      color,
+      timestamp: new Date().toISOString(),
+      footer: { text: 'Aternos AFK Bot v3' }
+    }]
+  });
   if (queue.length) timer = setTimeout(flush, FLUSH_MS);
 }
 
-function post(discord, description, color) {
+/** Send a message right away that is allowed to ping @everyone. */
+function announce(discord, content) {
+  if (!isConfigured(discord)) return;
+  post(discord, { content, allowed_mentions: { parse: ['everyone'] } });
+}
+
+function post(discord, message) {
   try {
     const url = new URL(webhookUrl(discord));
     const protocol = url.protocol === 'https:' ? https : http;
 
     const payload = JSON.stringify({
       username: discord.username || 'AFK Bot',
-      allowed_mentions: { parse: [] },
-      embeds: [{
-        description,
-        color,
-        timestamp: new Date().toISOString(),
-        footer: { text: 'Aternos AFK Bot v3' }
-      }]
+      ...message
     });
 
     const options = {
@@ -100,4 +109,4 @@ function post(discord, description, color) {
   }
 }
 
-module.exports = { send, wants, isConfigured };
+module.exports = { send, announce, wants, isConfigured };

@@ -8,6 +8,7 @@
  */
 const discord = require('./discord');
 const telegram = require('./telegram');
+const serverStatus = require('./serverStatus');
 const { log } = require('../utils/logger');
 
 const COLORS = {
@@ -34,6 +35,10 @@ const ICONS = {
 function notify(config, type, message) {
   const icon = ICONS[type] || ICONS.info;
   const text = `${icon} **${type.toUpperCase()}**: ${message}`;
+
+  // Server online/offline announcements (@everyone)
+  if (type === 'connect') serverStatus.online(config);
+  if (type === 'disconnect') serverStatus.offline(config);
 
   // Discord
   if (discord.wants(config.discord, type)) {

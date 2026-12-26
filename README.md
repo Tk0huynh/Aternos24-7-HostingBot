@@ -75,7 +75,10 @@ warning when it is not.
 
 In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.
 Set it as the `DISCORD_WEBHOOK_URL` variable on the service. The bot then logs connects,
-disconnects, kicks and in-game chat to that channel.
+disconnects, kicks and in-game chat to that channel. It also pings `@everyone` when the server
+comes online, or has been unreachable for 3 minutes.
+
+Set `DASHBOARD_PASSWORD` to choose the web panel's password without committing it.
 
 ---
 
