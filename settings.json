@@ -1,13 +1,13 @@
 {
-  "name": "AFK Bot",
+  "name": "Elena razaii",
   "bot-account": {
-    "username": "imgonnacream",
+    "username": "Eelena",
     "password": "",
     "type": "offline"
   },
   "server": {
-    "ip": "TkoHuynh.aternos.me",
-    "port": 11721,
+    "ip": "whiteboxxx.aternos.me",
+    "port": 33108,
     "version": "",
     "try-creative": false
   },
@@ -31,9 +31,12 @@
       "repeat": true,
       "repeat-delay": 120,
       "messages": [
-        "I'm a regular player",
-        "Subscribe to Slobos!",
-        "I like to play Minecraft!"
+        "oh my god amir pls dont stop baby / I am madly in love with Amir",
+        "اوه خدای من امیر عاشقتممممم",
+        "امیر میمیرم برات نفسم",
+        " ❤❤ امیر عشقم کجایییییییییییی نمیتونم بدون تو زندگی کنم  تو تموم زندگی منی ",
+        "Amir is my life , for ever",
+        "Amir is the keeper of my soul; I am endlessly in love with him"
       ]
     },
     "chat-log": true,
@@ -85,6 +88,22 @@
       "disconnect": true,
       "chat": false
     }
+  },
+  "telegram": {
+    "enabled": false,
+    "botToken": "",
+    "chatId": "",
+    "events": {
+      "connect": true,
+      "disconnect": true,
+      "kick": true,
+      "errors": false
+    }
+  },
+  "dashboard": {
+    "enabled": true,
+    "password": "changeme",
+    "title": "Aternos Bot Panel"
   },
   "chat": {
     "respond": true
