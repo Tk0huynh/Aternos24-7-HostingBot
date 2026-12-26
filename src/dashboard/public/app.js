@@ -111,7 +111,8 @@ function applyState(s) {
   $('uptime-label').textContent = fmtUptime(up);
 
   // Stats
-  $('stat-server').textContent = s.server && s.server.ip ? `${s.server.ip}:${s.server.port}` : '—';
+  // Live stream updates carry no server field - keep the last known address
+  if (s.server && s.server.ip) $('stat-server').textContent = `${s.server.ip}:${s.server.port}`;
   $('stat-version').textContent = `${s.username || '—'} / ${s.serverVersion || 'auto'}`;
   const p = s.position;
   $('stat-position').textContent = p
