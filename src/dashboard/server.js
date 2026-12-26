@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const { log } = require('../utils/logger');
 const { botState, bus, snapshot, emitState, pushChat } = require('../state');
+const discordLog = require('../notifications/discord');
 const auth = require('./auth');
 const { formatUptime } = require('../utils/helpers');
 const { DATA_DIR } = require('../config');
@@ -125,7 +126,7 @@ function startDashboard(config, botManager, saveConfigFn) {
       reconnecting: botManager.isReconnecting,
       history: botState.connectionHistory.slice(-30),
       errors: botState.errors.slice(-20),
-      discordEnabled: !!(config.discord && config.discord.enabled),
+      discordEnabled: discordLog.isConfigured(config.discord),
       telegramEnabled: !!(config.telegram && config.telegram.enabled),
       storage: {
         persistent: Boolean(DATA_DIR),

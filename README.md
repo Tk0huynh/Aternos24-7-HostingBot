@@ -71,6 +71,14 @@ warning when it is not.
 
 ---
 
+## 📜 Discord log
+
+In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.
+Set it as the `DISCORD_WEBHOOK_URL` variable on the service. The bot then logs connects,
+disconnects, kicks and in-game chat to that channel.
+
+---
+
 ## 🚀 Setup Guide
 
 We have made setup super easy! Check out the guide below:

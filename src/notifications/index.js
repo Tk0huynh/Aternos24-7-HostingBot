@@ -36,8 +36,7 @@ function notify(config, type, message) {
   const text = `${icon} **${type.toUpperCase()}**: ${message}`;
 
   // Discord
-  const dEvents = (config.discord && config.discord.events) || {};
-  if (type === 'info' || dEvents[type]) {
+  if (discord.wants(config.discord, type)) {
     try { discord.send(config.discord, text, COLORS[type] || COLORS.info); } catch (e) { /* never crash on notifications */ }
   }
 
