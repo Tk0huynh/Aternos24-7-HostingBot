@@ -20,7 +20,14 @@
  *  Entry point: wires everything together and installs crash recovery.
  */
 
+const path = require('path');
 const readline = require('readline');
+const { loadEnvFile } = require('./src/utils/loadEnv');
+
+// Load local secrets (webhook URLs, tokens) from .env before reading settings.
+// Variables already set in the hosting environment take precedence.
+loadEnvFile(path.join(__dirname, '.env'));
+
 const { loadConfig, getConfig, SETTINGS_PATH } = require('./src/config');
 const { botState } = require('./src/state');
 const { BotManager } = require('./src/bot/botManager');
@@ -49,8 +56,7 @@ const webhookPanel = createWebhookPanel({ config, control });
 const discordCfg = resolveDiscordSettings(config.discord);
 const interactivePanelActive = !!(discordCfg.enabled && discordCfg.botToken && discordCfg.controlChannelId);
 const webhookPanelActive = !interactivePanelActive &&
-  discordNotify.isConfigured(config.discord) &&
-  discordNotify.hasWebhook(config.discord) &&
+  discordNotify.isPanelConfigured(config.discord) &&
   config.discord.webhookPanel !== false;
 let panelBanner = 'Disabled';
 if (interactivePanelActive) {
@@ -63,6 +69,7 @@ if (interactivePanelActive) {
   panelBanner = 'Disabled (no channel ID)';
 }
 const notifyBanner = discordNotify.isConfigured(config.discord) ? 'Enabled' : 'Disabled';
+const statusWebhookActive = discordNotify.hasWebhook(config.discord, 'status');
 
 console.log(`--------------------------------------------------`);
 console.log(` Minecraft AFK Bot v3.4 - Discord Panel + Player-Aware`);
@@ -71,7 +78,7 @@ console.log(` Config         : ${SETTINGS_PATH}`);
 console.log(` Server         : ${config.server.ip}:${config.server.port}`);
 console.log(` Bot Account    : ${config['bot-account'].username} (${config['bot-account'].type})`);
 console.log(` Discord Panel  : ${panelBanner}`);
-console.log(` Discord Notify : ${notifyBanner}${discordNotify.hasWebhook(config.discord) ? ' (webhook)' : ''}`);
+console.log(` Discord Notify : ${notifyBanner}${statusWebhookActive ? ' (webhook)' : ''}`);
 console.log(` Player-Aware   : ${playerGuard.isEnabled() ? 'Enabled (leaves for players, rejoins when empty)' : 'Disabled'}`);
 console.log(`--------------------------------------------------`);
 

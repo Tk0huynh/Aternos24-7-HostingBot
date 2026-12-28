@@ -3,12 +3,14 @@
 /**
  * Webhook-only live status panel.
  *
- * For users who only have a Discord webhook (no bot token): Discord webhooks
+ * For users who only have Discord webhooks (no bot token): Discord webhooks
  * cannot receive button clicks or slash commands, but they CAN create and
  * later edit their own messages. This module posts one status embed through
- * the webhook and keeps editing that same message whenever the bot state
- * changes, so the channel still gets a live panel. Controls stay in the
- * console (connect / disconnect / reconnect / playermode on|off / say / cmd).
+ * the dedicated PANEL webhook (DISCORD_PANEL_WEBHOOK_URL / panelWebhookUrl)
+ * and keeps editing that same message whenever the bot state changes.
+ * Logs and server online/offline announcements use the separate STATUS webhook
+ * (DISCORD_STATUS_WEBHOOK_URL / statusWebhookUrl), so channels stay clean.
+ * Controls stay in the console (connect / disconnect / playermode on|off ...).
  *
  * The message ID is remembered in .webhook-panel.json so a restart edits the
  * existing panel instead of posting a new one (if the file/host disk persists).
@@ -56,11 +58,10 @@ function createWebhookPanel({ config, control, statePath = DEFAULT_STATE_PATH })
   let lastFingerprint = '';
   let lastAttemptAt = 0;
 
-  const webhookHash = hashWebhook(discordNotify.webhookUrl(discord));
+  const webhookHash = hashWebhook(discordNotify.webhookUrl(discord, 'panel'));
 
   function isWanted() {
-    if (!discordNotify.isConfigured(discord)) return false;
-    if (!discordNotify.hasWebhook(discord)) return false;
+    if (!discordNotify.isPanelConfigured(discord)) return false;
     return discord.webhookPanel !== false;
   }
 
@@ -149,6 +150,7 @@ function createWebhookPanel({ config, control, statePath = DEFAULT_STATE_PATH })
 
       if (messageId) {
         const editRes = await discordNotify.requestWebhook(discord, {
+          purpose: 'panel',
           method: 'PATCH',
           messageId,
           body: { embeds: [embed], allowed_mentions: { parse: [] } }
@@ -168,6 +170,7 @@ function createWebhookPanel({ config, control, statePath = DEFAULT_STATE_PATH })
 
       // First run, deleted panel, or changed webhook URL: create the message.
       const createRes = await discordNotify.requestWebhook(discord, {
+        purpose: 'panel',
         method: 'POST',
         wait: true,
         body: {
@@ -220,7 +223,7 @@ function createWebhookPanel({ config, control, statePath = DEFAULT_STATE_PATH })
 
   async function init() {
     if (!isWanted()) {
-      if (discordNotify.hasWebhook(discord) && discord.webhookPanel === false) {
+      if (discordNotify.isPanelConfigured(discord) && discord.webhookPanel === false) {
         log('Discord', 'Webhook status panel disabled (discord.webhookPanel=false).');
       }
       return;

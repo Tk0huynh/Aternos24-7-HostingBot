@@ -3,10 +3,15 @@
 /**
  * Discord notifications.
  *
- * Delivery order:
- *   1. Discord bot channel (via the channel sink registered by src/discord/bridge.js)
- *   2. Webhook from the DISCORD_WEBHOOK_URL environment variable (full log)
- *   3. Webhook from settings.json -> discord.webhookUrl (follows event toggles)
+ * Two webhook targets are supported:
+ *   - 'status' (default): logs + server ONLINE/OFFLINE announcements
+ *       env DISCORD_STATUS_WEBHOOK_URL > discord.statusWebhookUrl
+ *   - 'panel': live status panel posted/edited by src/discord/webhookPanel.js
+ *       env DISCORD_PANEL_WEBHOOK_URL > discord.panelWebhookUrl
+ * Both fall back to the legacy DISCORD_WEBHOOK_URL / discord.webhookUrl.
+ *
+ * When a Discord bot channel sink is active (bot token mode), log lines and
+ * announcements are delivered there first; the status webhook is the fallback.
  *
  * Log lines are queued and sent in batches, so none are dropped when several
  * arrive at once. Server online/offline announcements are sent immediately and
@@ -26,16 +31,40 @@ let flushTimer = null;
 let flushing = false;
 let channelSink = null;
 
-function envWebhook() {
-  return (process.env.DISCORD_WEBHOOK_URL || '').trim();
+function clean(value) {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
-function webhookUrl(discord) {
-  return envWebhook() || (discord && discord.webhookUrl) || '';
+function normalisePurpose(purpose) {
+  return purpose === 'panel' ? 'panel' : 'status';
 }
 
-function hasWebhook(discord) {
-  const url = webhookUrl(discord);
+/** Webhook URL from environment variables for a purpose (legacy env as fallback). */
+function envWebhookFor(purpose) {
+  const env = process.env;
+  if (normalisePurpose(purpose) === 'panel') {
+    return clean(env.DISCORD_PANEL_WEBHOOK_URL) || clean(env.DISCORD_WEBHOOK_URL);
+  }
+  return clean(env.DISCORD_STATUS_WEBHOOK_URL) || clean(env.DISCORD_WEBHOOK_URL);
+}
+
+/**
+ * Resolve the webhook URL for a purpose: environment first, then settings.
+ *   panel  -> panelWebhookUrl  (fallback webhookUrl)
+ *   status -> statusWebhookUrl (fallback webhookUrl)
+ */
+function webhookUrl(discord, purpose = 'status') {
+  const p = normalisePurpose(purpose);
+  const envUrl = envWebhookFor(p);
+  if (envUrl) return envUrl;
+
+  const d = discord || {};
+  if (p === 'panel') return clean(d.panelWebhookUrl) || clean(d.webhookUrl);
+  return clean(d.statusWebhookUrl) || clean(d.webhookUrl);
+}
+
+function hasWebhook(discord, purpose = 'status') {
+  const url = webhookUrl(discord, purpose);
   return !!url && !url.includes('YOUR_DISCORD');
 }
 
@@ -44,19 +73,27 @@ function hasBotChannel(discord) {
   return !!(s.enabled && s.botToken && s.logChannelId);
 }
 
+/** Is Discord logging/announcements configured (status webhook or bot channel)? */
 function isConfigured(discord) {
-  if (envWebhook()) return true;
+  if (envWebhookFor('status')) return true;
   if (!discord) return false;
   if (hasBotChannel(discord)) return true;
-  return !!(discord.enabled && hasWebhook(discord));
+  return !!(discord.enabled && hasWebhook(discord, 'status'));
+}
+
+/** Is the webhook panel configured (a panel webhook, or a legacy shared webhook)? */
+function isPanelConfigured(discord) {
+  if (envWebhookFor('panel')) return true;
+  if (!discord) return false;
+  return !!(discord.enabled && hasWebhook(discord, 'panel'));
 }
 
 /** Should this event type (connect, disconnect, kick, chat, ...) be logged? */
 function wants(discord, type) {
   if (!isConfigured(discord)) return false;
   if (type === 'info') return true;
-  // DISCORD_WEBHOOK_URL always logs everything
-  if (envWebhook()) return true;
+  // Status webhook from the environment always logs everything
+  if (envWebhookFor('status')) return true;
 
   const events = (discord && discord.events) || {};
   if (type === 'player-join' || type === 'player-leave') return events.players !== false;
@@ -118,7 +155,7 @@ async function flush() {
       };
 
       const delivered = await deliverToChannel({ embeds: [embed], mentionEveryone: false });
-      if (!delivered) post(discord, { allowed_mentions: { parse: [] }, embeds: [embed] });
+      if (!delivered) post(discord, { allowed_mentions: { parse: [] }, embeds: [embed] }, 'status');
     }
   } finally {
     flushing = false;
@@ -126,12 +163,12 @@ async function flush() {
   }
 }
 
-/** Send a log line (batched). */
+/** Send a log line to the status webhook (batched). */
 function send(discord, content, color = 0x0099ff) {
   queueLog(discord, content, color);
 }
 
-/** Send a message right away; may ping @everyone when mentionEveryone is true. */
+/** Send a message right away to the status webhook; may ping @everyone. */
 async function announce(discord, content, options = {}) {
   try {
     if (!isConfigured(discord)) return;
@@ -140,12 +177,16 @@ async function announce(discord, content, options = {}) {
 
     const delivered = await deliverToChannel({ content: text, mentionEveryone });
     if (delivered) return;
-    if (!hasWebhook(discord)) return;
+    if (!hasWebhook(discord, 'status')) return;
 
-    post(discord, {
-      content: text,
-      allowed_mentions: { parse: mentionEveryone ? ['everyone'] : [] }
-    });
+    post(
+      discord,
+      {
+        content: text,
+        allowed_mentions: { parse: mentionEveryone ? ['everyone'] : [] }
+      },
+      'status'
+    );
   } catch (e) {
     log('Discord', `Announce error: ${e.message}`);
   }
@@ -158,8 +199,8 @@ async function announce(discord, content, options = {}) {
  * POST  <webhookUrl>?wait=true            -> create a message (returns it)
  * PATCH <webhookUrl>/messages/<id>        -> edit a message created by this webhook
  */
-function buildWebhookRequestUrl(discord, { messageId = null, wait = false } = {}) {
-  const raw = webhookUrl(discord);
+function buildWebhookRequestUrl(discord, { messageId = null, wait = false, purpose = 'status' } = {}) {
+  const raw = webhookUrl(discord, purpose);
   if (!raw) throw new Error('No webhook URL configured');
 
   const url = new URL(raw);
@@ -171,11 +212,11 @@ function buildWebhookRequestUrl(discord, { messageId = null, wait = false } = {}
   return url;
 }
 
-function requestWebhook(discord, { method = 'POST', messageId = null, wait = false, body = null } = {}) {
+function requestWebhook(discord, { method = 'POST', messageId = null, wait = false, body = null, purpose = 'status' } = {}) {
   return new Promise((resolve, reject) => {
     let url;
     try {
-      url = buildWebhookRequestUrl(discord, { messageId, wait });
+      url = buildWebhookRequestUrl(discord, { messageId, wait, purpose });
     } catch (e) {
       reject(e);
       return;
@@ -228,14 +269,14 @@ function webhookErrorDetail(response) {
   return response.body.message || response.body.error || '';
 }
 
-function post(discord, message) {
-  if (!hasWebhook(discord)) return;
+function post(discord, message, purpose = 'status') {
+  if (!hasWebhook(discord, purpose)) return;
   try {
     const body = {
       username: discord.username || 'AFK Bot',
       ...message
     };
-    requestWebhook(discord, { method: 'POST', body })
+    requestWebhook(discord, { method: 'POST', body, purpose })
       .then((res) => {
         if (res.statusCode >= 300) {
           const detail = webhookErrorDetail(res);
@@ -253,6 +294,7 @@ module.exports = {
   announce,
   wants,
   isConfigured,
+  isPanelConfigured,
   setChannelSink,
   hasWebhook,
   webhookUrl,

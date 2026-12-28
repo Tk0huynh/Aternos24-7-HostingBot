@@ -106,6 +106,9 @@ You can also use environment variables instead (they override `settings.json`):
 | `DISCORD_CONTROL_CHANNEL_ID` | `discord.controlChannelId` |
 | `DISCORD_CHANNEL_ID` | Shared channel for both logs and panel |
 | `DISCORD_TEXT_COMMANDS` | `true` / `false` — enable `!` text commands |
+| `DISCORD_PANEL_WEBHOOK_URL` | Webhook for the read-only status panel (webhook-only mode) |
+| `DISCORD_STATUS_WEBHOOK_URL` | Webhook for logs + online/offline announcements |
+| `DISCORD_WEBHOOK_URL` | Legacy single webhook (fallback for both of the above) |
 
 > Keep your bot token private. If you deploy on GitHub/Render, store it as a secret environment variable instead of committing it in a public repo.
 
@@ -215,28 +218,46 @@ If you use **only a webhook** (no Discord bot application), everything works exc
 *   **Live status panel** — the bot posts one status embed through the webhook and keeps editing that same message whenever its state changes (online, waiting for players, stopped, player count, player mode...). It is **read-only**: incoming webhooks cannot receive button clicks. The panel shows the console commands to use.
 *   **Controls** — use the console commands: `connect`, `disconnect`, `reconnect`, `playermode on|off`, `say <text>`, `cmd <command>`, `status`, `players`.
 
+### Two webhooks: Panel + Status (recommended)
+
+You can use **two separate Discord webhooks** so the panel channel stays clean and never receives logs or `@everyone` pings:
+
+| Webhook | Purpose | Env variable | Setting |
+|---|---|---|---|
+| **Panel** | Live read-only status panel (POST + edit same message) | `DISCORD_PANEL_WEBHOOK_URL` | `discord.panelWebhookUrl` |
+| **Status** | Logs (connect, disconnect, kick, player join/leave, bot yield/rejoin) + server ONLINE/OFFLINE announcements with `@everyone` | `DISCORD_STATUS_WEBHOOK_URL` | `discord.statusWebhookUrl` |
+
+Both fall back to the legacy single `DISCORD_WEBHOOK_URL` / `discord.webhookUrl` when not set, so one webhook still works as before.
+
 Setup:
 
 1. In Discord: channel settings → **Integrations → Webhooks → New Webhook → Copy Webhook URL**.
-2. Either set it as the `DISCORD_WEBHOOK_URL` environment variable, or set in `settings.json`:
+   Create one webhook in the panel channel and one in the status/log channel.
+2. Put the URLs in a local `.env` file (git-ignored, automatically loaded on start) or set them as environment variables on your host:
+   ```env
+   DISCORD_PANEL_WEBHOOK_URL=https://discord.com/api/webhooks/....
+   DISCORD_STATUS_WEBHOOK_URL=https://discord.com/api/webhooks/....
+   ```
+   Or set them in `settings.json`:
    ```json
    "discord": {
      "enabled": true,
-     "webhookUrl": "https://discord.com/api/webhooks/....",
+     "panelWebhookUrl": "https://discord.com/api/webhooks/....",
+     "statusWebhookUrl": "https://discord.com/api/webhooks/....",
      "webhookPanel": true,
      "mentionEveryone": true,
      "offlineAfterSeconds": 180
    }
    ```
-   Leave `botToken` empty. With `DISCORD_WEBHOOK_URL`, no other Discord setting is required (the webhook always logs everything).
-3. Start the bot. You should see `Discord Panel : Enabled (webhook, read-only status)` in the console and the panel appear in the webhook's channel.
-4. The panel message ID is saved in `.webhook-panel.json` (git-ignored) so restarts edit the same panel. If the file is lost or the message was deleted, a new panel is posted automatically. Set `"webhookPanel": false` to disable the webhook panel and keep only logs/announcements.
+   Leave `botToken` empty. Environment variables override settings; variables already set on the host take precedence over `.env`. Existing environment variables are never overwritten by `.env`.
+3. Start the bot. You should see `Discord Panel : Enabled (webhook, read-only status)` in the console and the panel appear in the panel webhook's channel.
+4. The panel message ID is saved in `.webhook-panel.json` (git-ignored) so restarts edit the same panel. If the panel webhook URL changes, the file is lost, or the message was deleted, a new panel is posted automatically. Set `"webhookPanel": false` to disable the webhook panel and keep only logs/announcements.
 
 > If you want clickable buttons and `/bot` slash commands, add a Discord bot token and channel IDs as described in the section above — the interactive bot panel then replaces the webhook panel. Logs still fall back to the webhook if the bot channel is unavailable.
 
-### Legacy webhook with a bot
+### Legacy single webhook with a bot
 
-If a bot token + channel is configured, logs go to the bot channel first and the webhook is only used as a fallback. `DISCORD_WEBHOOK_URL` logs connects, disconnects, kicks, player events and in-game chat; the `settings.json` webhook follows the `events` toggles.
+If a bot token + channel is configured, logs go to the bot channel first and the webhooks are only used as a fallback. `DISCORD_WEBHOOK_URL` / `DISCORD_STATUS_WEBHOOK_URL` log everything; a webhook configured in `settings.json` follows the `events` toggles.
 
 ---
 
@@ -270,6 +291,7 @@ We have made setup super easy! Check out the guide below:
 ```
 ├── index.js                  # Entry point (wires everything together)
 ├── settings.json             # Your configuration (edit this)
+├── .env.example              # Template for git-ignored .env secrets (webhooks/tokens)
 ├── src/
 │   ├── config.js             # Settings loader with defaults merge
 │   ├── state.js              # Central bot state (incl. player-aware state)
@@ -289,6 +311,7 @@ We have made setup super easy! Check out the guide below:
 │   └── utils/
 │       ├── logger.js
 │       ├── helpers.js
+│       ├── loadEnv.js        # Loads .env without overriding host env vars
 │       └── serverPing.js     # Server List Ping while the bot is out
 ```
 
@@ -310,6 +333,9 @@ We have made setup super easy! Check out the guide below:
 | `discord.offlineAfterSeconds` | `180` | Wait before announcing the server offline |
 | `discord.adminUserIds` | `[]` | Whitelist of Discord user IDs allowed to control the bot |
 | `discord.textCommands` | `false` | Enable `!` prefix commands in the control channel |
+| `discord.panelWebhookUrl` | - | Webhook for the live read-only panel only (falls back to `webhookUrl`) |
+| `discord.statusWebhookUrl` | - | Webhook for logs + online/offline announcements (falls back to `webhookUrl`) |
+| `discord.webhookUrl` | - | Legacy single webhook used for both panel and status |
 | `discord.webhookPanel` | `true` | Post/edit a live read-only status panel when using webhook only |
 | `telegram.enabled` | `false` | Telegram notifications |
 

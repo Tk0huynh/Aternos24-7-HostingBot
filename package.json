@@ -1,6 +1,6 @@
 {
   "name": "minecraft-afk-bot",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "description": "Advanced AFK bot for Minecraft servers with infinite uptime, Discord control panel, player-aware mode and modular architecture.",
   "main": "index.js",
   "scripts": {

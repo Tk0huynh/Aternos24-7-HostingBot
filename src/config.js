@@ -78,6 +78,8 @@ const DEFAULTS = {
     adminUserIds: [],
     textCommands: false,
     offlineAfterSeconds: 180,
+    panelWebhookUrl: '',
+    statusWebhookUrl: '',
     webhookUrl: '',
     webhookPanel: true,
     events: {
