@@ -3,17 +3,22 @@
 /**
  * BotManager - owns the mineflayer bot instance and its full lifecycle:
  * creation, connection timeouts, reconnection with exponential backoff,
- * throttle detection, periodic rejoin
- * and crash-recovery support.
+ * throttle detection, periodic rejoin, manual stop/start, player-aware
+ * suspension and crash-recovery support.
+ *
+ * Emits: 'spawn' (bot), 'end' (reason), 'playerJoined' (name),
+ *        'playerLeft' (name), 'status'
  */
+const { EventEmitter } = require('events');
 const mineflayer = require('mineflayer');
 const { Movements, pathfinder } = require('mineflayer-pathfinder');
 const { initializeModules } = require('./modules');
 const { log } = require('../utils/logger');
 const { botState } = require('../state');
 
-class BotManager {
+class BotManager extends EventEmitter {
   constructor(config, notifyFn) {
+    super();
     this.config = config;
     this.notify = notifyFn;
     this.bot = null;
@@ -38,7 +43,7 @@ class BotManager {
   clearAllIntervals() {
     if (this.activeIntervals.length) {
       log('Cleanup', `Clearing ${this.activeIntervals.length} intervals`);
-      this.activeIntervals.forEach(id => clearInterval(id));
+      this.activeIntervals.forEach((id) => clearInterval(id));
       this.activeIntervals = [];
     }
   }
@@ -53,6 +58,19 @@ class BotManager {
     if (this.connectionTimeoutId) {
       clearTimeout(this.connectionTimeoutId);
       this.connectionTimeoutId = null;
+    }
+  }
+
+  /** Detach all listeners and close the current socket without triggering lifecycle events. */
+  detachAndEndBot() {
+    const old = this.bot;
+    this.bot = null;
+    if (!old) return;
+    try {
+      old.removeAllListeners();
+      old.end();
+    } catch (e) {
+      log('Cleanup', `Error ending bot: ${e.message}`);
     }
   }
 
@@ -84,29 +102,122 @@ class BotManager {
     return delay + Math.floor(Math.random() * 2000);
   }
 
-  // ---------- console command API ----------
+  // ---------- public control API ----------
 
-  /** Force an immediate reconnect (skips the auto-reconnect config) */
-  reconnectNow() {
-    log('Bot', 'Manual reconnect requested');
-    botState.forceReconnect = true;
-    if (this.bot) {
-      try {
-        this.bot.removeAllListeners();
-        this.bot.end();
-      } catch (e) { /* ignore */ }
-      this.bot = null;
-    }
+  /**
+   * Start the bot now (cancels pending reconnects, resets the manual-stop flag).
+   * Used by the control panel / console.
+   */
+  connectNow() {
     this.clearBotTimeouts();
     this.clearAllIntervals();
-    botState.connected = false;
     this.isReconnecting = false;
-    setTimeout(() => this.createBot(), 1000);
+    this.spawnHandled = false;
+
+    botState.stopped = false;
+    botState.yielded = false;
+    botState.yieldedAt = 0;
+    botState.yieldReason = '';
+    botState.pingError = '';
+    botState.connected = false;
+    botState.connectedAt = 0;
+    botState.forceReconnect = false;
+    botState.reconnectAttempts = 0;
+
+    this.detachAndEndBot();
+    log('Bot', 'Manual connect requested');
+    this.createBot();
+    this.emit('status');
+  }
+
+  /** Manual disconnect: stop the bot and pause auto-reconnect until Connect is pressed. */
+  disconnect() {
+    log('Bot', 'Manual disconnect requested');
+    this.clearBotTimeouts();
+    this.clearAllIntervals();
+    this.isReconnecting = false;
+    this.spawnHandled = false;
+
+    botState.stopped = true;
+    botState.forceReconnect = false;
+    botState.connected = false;
+    botState.connectedAt = 0;
+    botState.reconnectAttempts = 0;
+
+    this.detachAndEndBot();
+    this.notify(this.config, 'info', 'Bot disconnected manually. Press Connect / Reconnect to start it again.');
+    this.emit('end', 'Manual disconnect');
+    this.emit('status');
+  }
+
+  /** Force an immediate reconnect (skips the auto-reconnect delay). */
+  reconnectNow(delayMs = 1000) {
+    log('Bot', 'Manual reconnect requested');
+    this.clearBotTimeouts();
+    this.clearAllIntervals();
+    this.isReconnecting = false;
+    this.spawnHandled = false;
+
+    botState.stopped = false;
+    botState.yielded = false;
+    botState.yieldedAt = 0;
+    botState.yieldReason = '';
+    botState.pingError = '';
+    botState.connected = false;
+    botState.connectedAt = 0;
+    botState.forceReconnect = true;
+    botState.reconnectAttempts = 0;
+
+    this.detachAndEndBot();
+    this.reconnectTimeoutId = setTimeout(() => {
+      this.reconnectTimeoutId = null;
+      botState.forceReconnect = false;
+      this.createBot();
+    }, delayMs);
+    this.emit('status');
+  }
+
+  /**
+   * Player-aware leave: close the connection without logging a disconnect,
+   * without scheduling a reconnect and without announcing the server offline.
+   * PlayerGuard takes over from here and calls resumeFromYield() later.
+   */
+  suspendForPlayers(reason = 'Player joined') {
+    log('Bot', `Leaving the server for player-aware mode (${reason})`);
+    this.clearBotTimeouts();
+    this.clearAllIntervals();
+    this.isReconnecting = false;
+    this.spawnHandled = false;
+
+    botState.connected = false;
+    botState.connectedAt = 0;
+    botState.forceReconnect = false;
+
+    this.detachAndEndBot();
+    this.emit('status');
+  }
+
+  /** Rejoin after player-aware mode (called by PlayerGuard when the server is empty). */
+  resumeFromYield() {
+    botState.yielded = false;
+    botState.yieldedAt = 0;
+    botState.yieldReason = '';
+    botState.pingError = '';
+    log('Bot', 'Player-aware rejoin - connecting now');
+    this.connectNow();
   }
 
   /** True when a bot object exists and is connected */
   isConnected() {
     return !!(this.bot && botState.connected);
+  }
+
+  /** Player names currently in the tab list, excluding the bot itself. */
+  getRealPlayers() {
+    const bot = this.bot;
+    if (!bot || !bot.players) return [];
+    const self = bot.username || (this.config['bot-account'] && this.config['bot-account'].username);
+    return Object.keys(bot.players).filter((name) => name && name !== self);
   }
 
   /** Send a chat message or command to the server. Returns error string or null. */
@@ -124,6 +235,10 @@ class BotManager {
   // ---------- core lifecycle ----------
 
   createBot() {
+    if (botState.stopped || botState.yielded) {
+      log('Bot', 'Not creating bot: stopped or waiting for players');
+      return;
+    }
     if (this.isReconnecting) {
       log('Bot', 'Already reconnecting, skipping...');
       return;
@@ -132,13 +247,8 @@ class BotManager {
     // Cleanup previous bot properly to avoid ghost bots
     if (this.bot) {
       this.clearAllIntervals();
-      try {
-        this.bot.removeAllListeners();
-        this.bot.end();
-      } catch (e) {
-        log('Cleanup', `Error ending previous bot: ${e.message}`);
-      }
-      this.bot = null;
+      log('Cleanup', 'Closing previous bot instance before reconnecting');
+      this.detachAndEndBot();
     }
 
     const server = this.config.server || {};
@@ -166,15 +276,12 @@ class BotManager {
       // Connection timeout - end the dead attempt and schedule a retry
       this.clearBotTimeouts();
       this.connectionTimeoutId = setTimeout(() => {
-        if (!botState.connected) {
-          log('Bot', 'Connection timeout - no spawn received');
-          try {
-            this.bot.removeAllListeners();
-            this.bot.end();
-          } catch (e) { /* ignore */ }
-          this.bot = null;
-          this.scheduleReconnect();
-        }
+        this.connectionTimeoutId = null;
+        if (botState.connected) return;
+        if (botState.stopped || botState.yielded) return;
+        log('Bot', 'Connection timeout - no spawn received');
+        this.detachAndEndBot();
+        this.scheduleReconnect();
       }, 150000); // 150s - Aternos can take 90-120s to spawn a player
 
       this.wireEvents();
@@ -197,6 +304,12 @@ class BotManager {
 
       this.clearBotTimeouts();
       botState.connected = true;
+      botState.connectedAt = Date.now();
+      botState.stopped = false;
+      botState.yielded = false;
+      botState.yieldedAt = 0;
+      botState.yieldReason = '';
+      botState.pingError = '';
       botState.forceReconnect = false;
       botState.lastActivity = Date.now();
       botState.reconnectAttempts = 0;
@@ -241,6 +354,24 @@ class BotManager {
           log('INFO', 'Bot is now in Creative Mode.');
         }
       });
+
+      this.emit('spawn', bot);
+      this.emit('status');
+    });
+
+    // Tab-list player tracking (used by player-aware mode)
+    bot.on('playerJoined', (player) => {
+      const name = player && player.username;
+      if (!name || name === bot.username) return;
+      log('Players', `+ ${name} joined the server`);
+      this.emit('playerJoined', name);
+    });
+
+    bot.on('playerLeft', (player) => {
+      const name = player && player.username;
+      if (!name || name === bot.username) return;
+      log('Players', `- ${name} left the server`);
+      this.emit('playerLeft', name);
     });
 
     // 'kicked' fires before 'end'. Do NOT reconnect here -
@@ -249,7 +380,9 @@ class BotManager {
       const kickReason = typeof reason === 'object' ? JSON.stringify(reason) : String(reason);
       log('Bot', `Kicked: ${kickReason}`);
       botState.connected = false;
+      botState.connectedAt = 0;
       this.clearAllIntervals();
+      this.emit('status');
 
       const reasonStr = kickReason.toLowerCase();
       if (reasonStr.includes('throttl') || reasonStr.includes('wait before reconnect') || reasonStr.includes('too fast')) {
@@ -271,26 +404,34 @@ class BotManager {
       this.notify(cfg, 'kick', kickReason.slice(0, 300));
     });
 
-    // 'end' handles all reconnection logic
+    // 'end' handles all reconnection logic for real disconnects
     bot.on('end', (reason) => {
       log('Bot', `Disconnected: ${reason || 'Unknown reason'}`);
       const wasForced = botState.forceReconnect;
       botState.connected = false;
+      botState.connectedAt = 0;
       this.clearAllIntervals();
       this.spawnHandled = false;
+
+      this.emit('end', reason || 'Unknown');
+      this.emit('status');
+
+      if (wasForced) {
+        // reconnectNow() schedules the retry itself
+        return;
+      }
 
       if (reason !== 'Periodic Rejoin') {
         this.notify(cfg, 'disconnect', reason || 'Unknown');
       }
 
-      if (wasForced) {
-        // reconnectNow() already schedules the retry itself
-        return;
-      }
-
       const utils = cfg.utils || {};
       if (utils['auto-reconnect']) {
         this.scheduleReconnect();
+      } else {
+        log('Bot', 'Auto-reconnect is disabled - bot is now stopped');
+        botState.stopped = true;
+        this.emit('status');
       }
     });
 
@@ -302,6 +443,11 @@ class BotManager {
   }
 
   scheduleReconnect() {
+    if (botState.stopped || botState.yielded) {
+      log('Bot', 'Auto-reconnect skipped (bot stopped or waiting for players)');
+      return;
+    }
+
     this.clearBotTimeouts();
 
     // Don't stack reconnects if one is already pending
@@ -320,6 +466,7 @@ class BotManager {
       this.isReconnecting = false;
       this.createBot();
     }, delay);
+    this.emit('status');
   }
 
   // ---------- periodic rejoin ----------
@@ -344,8 +491,11 @@ class BotManager {
   // ---------- crash recovery (called from process handlers) ----------
 
   crashRecover(isNetworkError) {
+    if (botState.stopped || botState.yielded) return;
+
     this.clearAllIntervals();
     botState.connected = false;
+    botState.connectedAt = 0;
 
     // Reset a stuck reconnect flag (old code had a ReferenceError here!)
     if (this.isReconnecting) {
@@ -358,6 +508,7 @@ class BotManager {
     }
 
     setTimeout(() => {
+      if (botState.stopped || botState.yielded) return;
       this.scheduleReconnect();
     }, isNetworkError ? 5000 : 10000);
   }

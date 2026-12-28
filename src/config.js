@@ -38,7 +38,14 @@ const DEFAULTS = {
     'auto-reconnect': true,
     'auto-reconnect-delay': 3000,
     'max-reconnect-delay': 120000,
-    'periodic-rejoin': { enabled: false, 'min-interval': 20, 'max-interval': 60 }
+    'periodic-rejoin': { enabled: false, 'min-interval': 20, 'max-interval': 60 },
+    'player-aware': {
+      enabled: true,
+      'leave-delay': 2,
+      'rejoin-delay': 5,
+      'check-interval': 5,
+      'settle-time': 5
+    }
   },
   movement: {
     enabled: true,
@@ -63,8 +70,23 @@ const DEFAULTS = {
   },
   discord: {
     enabled: false,
+    botToken: '',
+    guildId: '',
+    logChannelId: '',
+    controlChannelId: '',
+    mentionEveryone: true,
+    adminUserIds: [],
+    textCommands: false,
+    offlineAfterSeconds: 180,
     webhookUrl: '',
-    events: { connect: true, disconnect: true, chat: false }
+    events: {
+      connect: true,
+      disconnect: true,
+      kick: true,
+      chat: false,
+      players: true,
+      yield: true
+    }
   },
   telegram: {
     enabled: false,

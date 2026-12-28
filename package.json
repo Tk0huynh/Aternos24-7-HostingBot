@@ -1,7 +1,7 @@
 {
   "name": "minecraft-afk-bot",
-  "version": "3.3.1",
-  "description": "Advanced AFK bot for Minecraft servers with infinite uptime, and modular architecture.",
+  "version": "3.4.0",
+  "description": "Advanced AFK bot for Minecraft servers with infinite uptime, Discord control panel, player-aware mode and modular architecture.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
@@ -13,7 +13,9 @@
     "node": ">=20"
   },
   "dependencies": {
+    "discord.js": "^14.29.0",
     "minecraft-data": "^3.103.0",
+    "minecraft-protocol": "^1.68.0",
     "mineflayer": "^4.34.0",
     "mineflayer-pathfinder": "^2.4.5"
   }

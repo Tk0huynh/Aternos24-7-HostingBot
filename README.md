@@ -1,24 +1,26 @@
-# 🤖 Aternos 24/7 Hosting Bot — v3.2 Advanced Edition
+# 🤖 Aternos 24/7 Hosting Bot — v3.4 Discord Panel Edition
 
-A Minecraft bot that keeps an Aternos server online 24/7 by automatically joining it with a Mineflayer-based bot — with a **modular architecture**, and **Telegram notifications**.
+A Minecraft bot that keeps an Aternos server online 24/7 by automatically joining it with a Mineflayer-based bot. Now with a **live Discord control panel**, **server online/offline announcements**, **player-aware mode** (bot leaves for real players and rejoins when the server is empty), plus Telegram notifications.
 
 Perfect for SMPs or small multiplayer servers that shut down when no players are online.
 
 ---
 
-## ✨ What's New in v3.0
+## ✨ What's New in v3.4
 
-*    **📲 Telegram Notifications** — get pinged on connect / disconnect / kick
-*    **🔔 Discord Notifications** — same reliable webhook system as before
-*    **🧩 Modular Codebase** — split into clean modules (bot manager, modules, notifications)
-*    **🛡️ Hardened** — crash recovery, leak-safe interval registry
+*   **🎛️ Discord Control Panel** — a live, pinned panel inside your Discord channel with buttons for Connect, Disconnect, Reconnect, Chat, Command, Status, Player mode and Help.
+*   **📣 Server Online / Offline Announcements** — `@everyone` is pinged when the server comes online, or after it has been unreachable for 3 minutes (configurable). Logs and announcements are posted by the bot in a channel instead of a webhook.
+*   **👥 Player-Aware Mode** — when a real player joins, the bot leaves so they get their slot. While out, it pings the server and rejoins automatically as soon as the server is empty again, keeping it alive.
+*   **💬 Slash & Text Commands** — `/bot ...` slash commands everywhere, panel buttons/modals, and optional `!` text commands in the control channel.
+*   **🔐 Permission Control** — Manage Server permission, server owner or `adminUserIds` whitelist decide who can use the panel.
 
-### Carried over from v2.x
+### Carried over from v3.0
 
-*    **Auto-Connect**: automatically joins your server.
-*    **Infinite Uptime**: prevents AFK kicks and server shutdowns.
-*    **Smart Reconnect**: exponential backoff + throttle detection.
-*    **Plugin Support**: works with Paper/Spigot/Bukkit (auto-auth included).
+*   **📲 Telegram Notifications** — get pinged on connect / disconnect / kick.
+*   **🔔 Discord Webhook Notifications** — still supported as a fallback / alternative.
+*   **🧩 Modular Codebase** — split into clean modules (bot manager, player guard, Discord bridge, notifications).
+*   **🛡️ Hardened** — crash recovery, leak-safe interval registry.
+*   **Auto-Connect**, **Infinite Uptime**, **Smart Reconnect** (exponential backoff + throttle detection), **Plugin Support** (Paper/Spigot/Bukkit, auto-auth included).
 
 ---
 
@@ -26,23 +28,189 @@ Perfect for SMPs or small multiplayer servers that shut down when no players are
 
 *   **GitHub Account**
 *   **Aternos Server**
-*   **Render Account** (for free 24/7 hosting)
+*   **Node.js 20+** (Docker image uses Node 22 LTS) or a **Render / Railway / Docker** account
 *   **Common Sense!** 🧠
 
 ### 🐳 Deploying to Railway (or any Docker host)
 
 This repo ships with a `Dockerfile` (Node 22 LTS, production deps only).
 Point the service at this repository and deploy. The bot serves no web page, so
-it needs no domain or port. To change settings, edit `settings.json` and redeploy.
+it needs no domain or port. To change settings, edit `settings.json` and redeploy
+(or set the environment variables described below).
 
 ---
 
-## 📜 Discord log
+## 🎛️ Discord Bot + Control Panel Setup
+
+The webhook is no longer required for the panel — you need a Discord **bot
+application** for the interactive panel and channel logging.
+
+### 1. Create the Discord bot
+
+1. Go to <https://discord.com/developers/applications> → **New Application** → name it (e.g. `Aternos AFK Bot`).
+2. Open the **Bot** tab → **Reset Token** → copy the token. This is `botToken` / `DISCORD_BOT_TOKEN`.
+3. **Privileged Gateway Intents**: leave them OFF for normal use. Only enable **Message Content Intent** if you set `discord.textCommands: true` to use `!` prefix commands.
+
+### 2. Invite it to your server
+
+Open this URL in a browser (replace `YOUR_APP_ID` with the Application ID from the **General Information** tab):
+
+```
+https://discord.com/api/oauth2/authorize?client_id=YOUR_APP_ID&permissions=224256&scope=bot%20applications.commands
+```
+
+The permission bits `224256` grant: View Channels, Send Messages, Embed Links, Read Message History, Mention Everyone and Manage Messages (for pinning the panel). Alternatively, give the bot role **Administrator** in a private server.
+
+### 3. Get the channel IDs
+
+1. In Discord: **User Settings → Advanced → Developer Mode → ON**.
+2. Right-click your log/announcement channel → **Copy Channel ID** → `logChannelId`.
+3. Right-click the channel where the panel should live → **Copy Channel ID** → `controlChannelId`.
+   * You can use the **same channel** for both — set just one ID (or both to the same value).
+4. Optional: right-click the server icon → **Copy Server ID** → `guildId`. Setting `guildId` registers `/bot` slash commands instantly; without it they can take up to an hour to appear globally.
+
+### 4. Fill in `settings.json`
+
+```json
+"discord": {
+  "enabled": true,
+  "botToken": "YOUR_BOT_TOKEN",
+  "guildId": "YOUR_SERVER_ID",
+  "logChannelId": "YOUR_LOG_CHANNEL_ID",
+  "controlChannelId": "YOUR_PANEL_CHANNEL_ID",
+  "mentionEveryone": true,
+  "adminUserIds": [],
+  "textCommands": false,
+  "offlineAfterSeconds": 180,
+  "webhookUrl": "",
+  "events": {
+    "connect": true,
+    "disconnect": true,
+    "kick": true,
+    "chat": false,
+    "players": true,
+    "yield": true
+  }
+}
+```
+
+You can also use environment variables instead (they override `settings.json`):
+
+| Variable | Equivalent setting |
+|---|---|
+| `DISCORD_BOT_TOKEN` | `discord.botToken` |
+| `DISCORD_GUILD_ID` | `discord.guildId` |
+| `DISCORD_LOG_CHANNEL_ID` | `discord.logChannelId` |
+| `DISCORD_CONTROL_CHANNEL_ID` | `discord.controlChannelId` |
+| `DISCORD_CHANNEL_ID` | Shared channel for both logs and panel |
+| `DISCORD_TEXT_COMMANDS` | `true` / `false` — enable `!` text commands |
+
+> Keep your bot token private. If you deploy on GitHub/Render, store it as a secret environment variable instead of committing it in a public repo.
+
+### 5. Start the bot
+
+On startup the bot logs into Discord, registers `/bot`, and posts (or reuses) the
+pinned control panel in `controlChannelId`. The panel updates itself whenever
+the bot connects, disconnects, leaves for a player, rejoins or changes status.
+
+### Who can use the panel?
+
+* If `adminUserIds` is **empty**: the server owner and members with **Manage Server** permission.
+* If `adminUserIds` is **non-empty**: **only** those Discord user IDs (right-click a user with Developer Mode on → Copy User ID).
+
+### Panel buttons
+
+| Button | What it does |
+|---|---|
+| **Connect / Join now** | Starts the bot, or rejoins immediately while waiting for players. Player mode is paused when forced. |
+| **Disconnect** | Stops the bot and pauses auto-reconnect until Connect is pressed. |
+| **Reconnect** | Restarts the connection immediately. |
+| **Chat** | Opens a pop-up to send a Minecraft chat message. |
+| **Command** | Opens a pop-up to run a Minecraft command (e.g. `/list`, `/time set day`). Requires operator permissions on the server. |
+| **Status** | Shows status, server address, players online, player mode, reconnects. |
+| **Help** | Lists all controls. |
+| **Player mode** | Toggles player-aware mode ON/OFF at runtime. |
+
+### Slash commands
+
+*   `/bot connect`
+*   `/bot disconnect`
+*   `/bot reconnect`
+*   `/bot status`
+*   `/bot chat text:<message>`
+*   `/bot command text:</command>`
+*   `/bot player-mode enabled:<true|false>`
+*   `/bot panel` — refresh / re-post the panel
+*   `/bot help`
+
+### Optional text commands
+
+Set `"textCommands": true` (and enable **Message Content Intent** in the Discord
+Developer Portal, then restart) to use these in the control channel:
+
+`!connect`, `!disconnect`, `!reconnect`, `!status`, `!say <text>`, `!cmd <command>`, `!playermode on|off`, `!panel`, `!help`
+
+---
+
+## 📣 Server Online / Offline Announcements
+
+*   **Server ONLINE** — posted (with `@everyone` when `mentionEveryone` is true) as soon as the bot successfully joins the server.
+*   **Server OFFLINE** — posted after the bot has been unable to reconnect for `offlineAfterSeconds` (default **180 seconds**). Short reconnects, kicks and periodic rejoins stay silent.
+*   **Player-aware leaves are not outages** — when the bot leaves because a player joined, no offline announcement is sent.
+*   Set `"mentionEveryone": false` to post the announcements without pinging anyone.
+*   While the bot is out for a player, it pings the server every `check-interval` seconds and rejoins once the server is empty.
+
+If no bot token is configured, announcements and logs fall back to the Discord
+webhook described below.
+
+---
+
+## 👥 Player-Aware Mode (leave for players, rejoin when empty)
+
+When enabled, the bot behaves like a polite AFK player:
+
+1. A real player joins the server → after `leave-delay` seconds the bot disconnects, freeing their slot. (If the bot was already online with players when it spawned, it leaves after `settle-time`.)
+2. While out, it pings the server with a Server List Ping every `check-interval` seconds.
+3. As soon as the server reports **0 players** for `rejoin-delay` seconds, the bot rejoins to keep the server alive.
+4. If the ping fails (server closed/unreachable), the bot tries to rejoin anyway — joining wakes an offline Aternos server.
+
+Configure in `settings.json` under `utils`:
+
+```json
+"utils": {
+  "player-aware": {
+    "enabled": true,
+    "leave-delay": 2,
+    "rejoin-delay": 5,
+    "check-interval": 5,
+    "settle-time": 5
+  }
+}
+```
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `utils.player-aware.enabled` | `true` | Master switch for player-aware mode |
+| `leave-delay` | `2` | Seconds after a player joins before the bot leaves |
+| `rejoin-delay` | `5` | Seconds the server must be empty before the bot rejoins |
+| `check-interval` | `5` | Seconds between server pings while the bot is out (minimum 2) |
+| `settle-time` | `5` | Seconds after spawning before checking the tab list for players already online |
+
+Manual overrides:
+
+*   **Player mode** button / `/bot player-mode enabled:false` — turns the rule off; if the bot was waiting for players it rejoins immediately and stays online with players.
+*   **Join now** / **Connect** — while the bot is waiting, forces it back in and pauses Player mode so it stays online until you re-enable Player mode.
+*   **Disconnect** — stops the bot completely (no player-aware rejoining) until Connect is pressed.
+
+---
+
+## 📜 Discord Webhook (Legacy / Fallback)
 
 In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.
-Set it as the `DISCORD_WEBHOOK_URL` variable on the service. The bot then logs connects,
-disconnects, kicks and in-game chat to that channel. It also pings `@everyone` when the server
-comes online, or has been unreachable for 3 minutes.
+Set it as `DISCORD_WEBHOOK_URL` in the environment, or set `discord.enabled` to `true`
+and paste it into `discord.webhookUrl`. `DISCORD_WEBHOOK_URL` logs connects, disconnects,
+kicks and in-game chat (when `events.chat` is on for the settings webhook). If a bot
+channel is configured, logs go to the channel first and the webhook is only used as a fallback.
 
 ---
 
@@ -69,10 +237,6 @@ We have made setup super easy! Check out the guide below:
    }
    ```
 
-## 💬 Discord Notifications (Optional)
-
-Set `discord.enabled` to `true` and paste your webhook URL into `discord.webhookUrl`.
-
 ---
 
 ## ⚙️ Project Structure
@@ -82,13 +246,23 @@ Set `discord.enabled` to `true` and paste your webhook URL into `discord.webhook
 ├── settings.json             # Your configuration (edit this)
 ├── src/
 │   ├── config.js             # Settings loader with defaults merge
-│   ├── state.js              # Central bot state
+│   ├── state.js              # Central bot state (incl. player-aware state)
+│   ├── control.js            # Control API shared by Discord & console
 │   ├── keepalive.js          # Memory monitor
 │   ├── bot/
-│   │   ├── botManager.js     # Lifecycle, reconnection engine
+│   │   ├── botManager.js     # Lifecycle, reconnect, manual stop/start, yield
+│   │   ├── playerGuard.js    # Leaves for players, pings & rejoins when empty
 │   │   └── modules/          # antiAfk, autoAuth, chatMessages, movement,
 │   │                         # combat, avoidMobs, beds, chat, position
-│   └── notifications/        # Discord webhook + Telegram + dispatcher
+│   ├── discord/
+│   │   ├── bridge.js         # Discord client, panel, buttons, slash/text cmds
+│   │   ├── panel.js          # Panel embed + buttons builder
+│   │   └── settings.js       # Discord config/env resolver
+│   ├── notifications/        # Discord channel/webhook + Telegram + serverStatus
+│   └── utils/
+│       ├── logger.js
+│       ├── helpers.js
+│       └── serverPing.js     # Server List Ping while the bot is out
 ```
 
 ### Key settings
@@ -100,8 +274,20 @@ Set `discord.enabled` to `true` and paste your webhook URL into `discord.webhook
 | `bot-account.type` | `offline` | `offline` (cracked) / `microsoft` / `mojang` |
 | `utils.auto-auth.password` | — | Auth password for AuthMe-style plugins |
 | `utils.chat-messages` | — | Auto chat messages + repeat delay (seconds) |
-| `discord.enabled` | `false` | Discord webhook notifications |
+| `utils.player-aware.enabled` | `true` | Leave when a player joins, rejoin when empty |
+| `discord.enabled` | `false` | Discord integration (bot + webhook) |
+| `discord.botToken` | — | Discord bot token for the panel & channel logs |
+| `discord.logChannelId` | — | Channel for logs + online/offline announcements |
+| `discord.controlChannelId` | — | Channel for the control panel (can be the same) |
+| `discord.mentionEveryone` | `true` | Ping `@everyone` for online/offline announcements |
+| `discord.offlineAfterSeconds` | `180` | Wait before announcing the server offline |
+| `discord.adminUserIds` | `[]` | Whitelist of Discord user IDs allowed to control the bot |
+| `discord.textCommands` | `false` | Enable `!` prefix commands in the control channel |
 | `telegram.enabled` | `false` | Telegram notifications |
+
+### Console commands
+
+When the bot runs in a terminal, you can type: `status`, `players`, `connect`, `disconnect`, `reconnect`, `playermode on|off`, `say <text>`, `cmd <command>`, `help`.
 
 ---
 
@@ -109,7 +295,7 @@ Set `discord.enabled` to `true` and paste your webhook URL into `discord.webhook
 
 This project is not affiliated with Aternos, Mojang, or Microsoft. Use at your own risk. Misuse may violate platform terms of service. This bot does not bypass Aternos queue limits; it only keeps the server active once it is online.
 
-> 🔐 **Security note:** `settings.json` contains your passwords (auth password). If you fork this into a **public** repository, keep the repo private.
+> 🔐 **Security note:** `settings.json` contains your passwords (auth password + Discord bot token). If you fork this into a **public** repository, keep the repo private or use environment variables.
 
 ---
 
@@ -118,5 +304,6 @@ This project is not affiliated with Aternos, Mojang, or Microsoft. Use at your o
 *   **Slobos (Discord: sloboscc)** — Original creator & idea. (The GOAT 🐐)
 *   **Mr.Juice (Discord: Mr.Juice3046)** — Updates, Guide, & Maintenance.
 *   **amiraref955-wq** — v3.0 Advanced Edition.
+*   **v3.4** — Discord control panel, online/offline announcements, player-aware mode.
 
 **License**: MIT License
