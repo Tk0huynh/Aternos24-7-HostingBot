@@ -29,6 +29,7 @@ const { notify } = require('./src/notifications');
 const discordNotify = require('./src/notifications/discord');
 const { createControl } = require('./src/control');
 const { createDiscordBridge } = require('./src/discord/bridge');
+const { createWebhookPanel } = require('./src/discord/webhookPanel');
 const { resolveDiscordSettings } = require('./src/discord/settings');
 const { startMemoryMonitor } = require('./src/keepalive');
 
@@ -41,15 +42,25 @@ const botManager = new BotManager(config, notify);
 const playerGuard = new PlayerGuard({ config, botManager, notify });
 const control = createControl({ config, botManager, playerGuard });
 const discordBridge = createDiscordBridge({ config, control });
+const webhookPanel = createWebhookPanel({ config, control });
 
 // ---------- boot banner ----------
 
 const discordCfg = resolveDiscordSettings(config.discord);
+const interactivePanelActive = !!(discordCfg.enabled && discordCfg.botToken && discordCfg.controlChannelId);
+const webhookPanelActive = !interactivePanelActive &&
+  discordNotify.isConfigured(config.discord) &&
+  discordNotify.hasWebhook(config.discord) &&
+  config.discord.webhookPanel !== false;
 let panelBanner = 'Disabled';
-if (discordCfg.enabled) {
-  if (!discordCfg.botToken) panelBanner = 'Disabled (no bot token)';
-  else if (!discordCfg.controlChannelId) panelBanner = 'Disabled (no channel ID)';
-  else panelBanner = 'Enabled';
+if (interactivePanelActive) {
+  panelBanner = 'Enabled (Discord bot, interactive buttons)';
+} else if (webhookPanelActive) {
+  panelBanner = 'Enabled (webhook, read-only status)';
+} else if (discordCfg.enabled && !discordCfg.botToken) {
+  panelBanner = 'Disabled (no bot token / webhook panel off)';
+} else if (discordCfg.enabled && !discordCfg.controlChannelId) {
+  panelBanner = 'Disabled (no channel ID)';
 }
 const notifyBanner = discordNotify.isConfigured(config.discord) ? 'Enabled' : 'Disabled';
 
@@ -60,7 +71,7 @@ console.log(` Config         : ${SETTINGS_PATH}`);
 console.log(` Server         : ${config.server.ip}:${config.server.port}`);
 console.log(` Bot Account    : ${config['bot-account'].username} (${config['bot-account'].type})`);
 console.log(` Discord Panel  : ${panelBanner}`);
-console.log(` Discord Notify : ${notifyBanner}`);
+console.log(` Discord Notify : ${notifyBanner}${discordNotify.hasWebhook(config.discord) ? ' (webhook)' : ''}`);
 console.log(` Player-Aware   : ${playerGuard.isEnabled() ? 'Enabled (leaves for players, rejoins when empty)' : 'Disabled'}`);
 console.log(`--------------------------------------------------`);
 
@@ -133,6 +144,7 @@ process.on('unhandledRejection', (reason) => {
 function shutdown(code) {
   try {
     playerGuard.shutdown();
+    webhookPanel.stop();
     discordBridge.stop();
     botManager.clearBotTimeouts();
     botManager.clearAllIntervals();
@@ -156,9 +168,11 @@ process.on('SIGTERM', () => {
 // ---------- start ----------
 
 async function main() {
-  // Log in to Discord and post the panel first, so the first "Server ONLINE"
+  // Set up Discord logging/panel first, so the first "Server ONLINE"
   // announcement and startup logs can reach the channel.
   await discordBridge.init();
+  // Webhook-only mode (no bot token): post/edit a live read-only status panel.
+  if (!interactivePanelActive) await webhookPanel.init();
   botManager.createBot();
 }
 

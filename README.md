@@ -8,8 +8,8 @@ Perfect for SMPs or small multiplayer servers that shut down when no players are
 
 ## ✨ What's New in v3.4
 
-*   **🎛️ Discord Control Panel** — a live, pinned panel inside your Discord channel with buttons for Connect, Disconnect, Reconnect, Chat, Command, Status, Player mode and Help.
-*   **📣 Server Online / Offline Announcements** — `@everyone` is pinged when the server comes online, or after it has been unreachable for 3 minutes (configurable). Logs and announcements are posted by the bot in a channel instead of a webhook.
+*   **🎛️ Discord Control Panel** — a live, pinned panel inside your Discord channel with buttons for Connect, Disconnect, Reconnect, Chat, Command, Status, Player mode and Help. With only a webhook, it becomes a live **read-only status panel** (webhooks cannot receive button clicks).
+*   **📣 Server Online / Offline Announcements** — `@everyone` is pinged when the server comes online, or after it has been unreachable for 3 minutes (configurable). Works with both a Discord bot channel and a plain webhook.
 *   **👥 Player-Aware Mode** — when a real player joins, the bot leaves so they get their slot. While out, it pings the server and rejoins automatically as soon as the server is empty again, keeping it alive.
 *   **💬 Slash & Text Commands** — `/bot ...` slash commands everywhere, panel buttons/modals, and optional `!` text commands in the control channel.
 *   **🔐 Permission Control** — Manage Server permission, server owner or `adminUserIds` whitelist decide who can use the panel.
@@ -42,8 +42,10 @@ it needs no domain or port. To change settings, edit `settings.json` and redeplo
 
 ## 🎛️ Discord Bot + Control Panel Setup
 
-The webhook is no longer required for the panel — you need a Discord **bot
-application** for the interactive panel and channel logging.
+There are two ways to connect Discord:
+
+*   **Discord bot (recommended for the interactive panel)** — a bot application gives you buttons, pop-ups, slash commands and channel logging. Follow the setup below.
+*   **Webhook only (no bot application needed)** — sends logs, `@everyone` online/offline announcements and a live **read-only** status panel. Webhooks cannot receive button clicks, so bot controls stay in the console. See [Webhook-Only Mode](#-webhook-only-mode-no-bot-token).
 
 ### 1. Create the Discord bot
 
@@ -160,8 +162,8 @@ Developer Portal, then restart) to use these in the control channel:
 *   Set `"mentionEveryone": false` to post the announcements without pinging anyone.
 *   While the bot is out for a player, it pings the server every `check-interval` seconds and rejoins once the server is empty.
 
-If no bot token is configured, announcements and logs fall back to the Discord
-webhook described below.
+If no bot token is configured, announcements and logs are sent through the Discord
+webhook and the live read-only webhook status panel is used (see [Webhook-Only Mode](#-webhook-only-mode-no-bot-token)).
 
 ---
 
@@ -204,13 +206,37 @@ Manual overrides:
 
 ---
 
-## 📜 Discord Webhook (Legacy / Fallback)
+## 🔗 Webhook-Only Mode (No Bot Token)
 
-In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.
-Set it as `DISCORD_WEBHOOK_URL` in the environment, or set `discord.enabled` to `true`
-and paste it into `discord.webhookUrl`. `DISCORD_WEBHOOK_URL` logs connects, disconnects,
-kicks and in-game chat (when `events.chat` is on for the settings webhook). If a bot
-channel is configured, logs go to the channel first and the webhook is only used as a fallback.
+If you use **only a webhook** (no Discord bot application), everything works except interactive buttons/slash commands:
+
+*   **Server online/offline announcements** — sent by the webhook with `@everyone` (toggle with `mentionEveryone`, default offline delay 180s).
+*   **Server logs** — connects, disconnects, kicks, player join/leave, player-aware leave/rejoin, etc.
+*   **Live status panel** — the bot posts one status embed through the webhook and keeps editing that same message whenever its state changes (online, waiting for players, stopped, player count, player mode...). It is **read-only**: incoming webhooks cannot receive button clicks. The panel shows the console commands to use.
+*   **Controls** — use the console commands: `connect`, `disconnect`, `reconnect`, `playermode on|off`, `say <text>`, `cmd <command>`, `status`, `players`.
+
+Setup:
+
+1. In Discord: channel settings → **Integrations → Webhooks → New Webhook → Copy Webhook URL**.
+2. Either set it as the `DISCORD_WEBHOOK_URL` environment variable, or set in `settings.json`:
+   ```json
+   "discord": {
+     "enabled": true,
+     "webhookUrl": "https://discord.com/api/webhooks/....",
+     "webhookPanel": true,
+     "mentionEveryone": true,
+     "offlineAfterSeconds": 180
+   }
+   ```
+   Leave `botToken` empty. With `DISCORD_WEBHOOK_URL`, no other Discord setting is required (the webhook always logs everything).
+3. Start the bot. You should see `Discord Panel : Enabled (webhook, read-only status)` in the console and the panel appear in the webhook's channel.
+4. The panel message ID is saved in `.webhook-panel.json` (git-ignored) so restarts edit the same panel. If the file is lost or the message was deleted, a new panel is posted automatically. Set `"webhookPanel": false` to disable the webhook panel and keep only logs/announcements.
+
+> If you want clickable buttons and `/bot` slash commands, add a Discord bot token and channel IDs as described in the section above — the interactive bot panel then replaces the webhook panel. Logs still fall back to the webhook if the bot channel is unavailable.
+
+### Legacy webhook with a bot
+
+If a bot token + channel is configured, logs go to the bot channel first and the webhook is only used as a fallback. `DISCORD_WEBHOOK_URL` logs connects, disconnects, kicks, player events and in-game chat; the `settings.json` webhook follows the `events` toggles.
 
 ---
 
@@ -257,6 +283,7 @@ We have made setup super easy! Check out the guide below:
 │   ├── discord/
 │   │   ├── bridge.js         # Discord client, panel, buttons, slash/text cmds
 │   │   ├── panel.js          # Panel embed + buttons builder
+│   │   ├── webhookPanel.js   # Read-only live status panel for webhook-only mode
 │   │   └── settings.js       # Discord config/env resolver
 │   ├── notifications/        # Discord channel/webhook + Telegram + serverStatus
 │   └── utils/
@@ -283,6 +310,7 @@ We have made setup super easy! Check out the guide below:
 | `discord.offlineAfterSeconds` | `180` | Wait before announcing the server offline |
 | `discord.adminUserIds` | `[]` | Whitelist of Discord user IDs allowed to control the bot |
 | `discord.textCommands` | `false` | Enable `!` prefix commands in the control channel |
+| `discord.webhookPanel` | `true` | Post/edit a live read-only status panel when using webhook only |
 | `telegram.enabled` | `false` | Telegram notifications |
 
 ### Console commands

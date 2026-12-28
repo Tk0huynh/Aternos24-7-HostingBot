@@ -151,36 +151,110 @@ async function announce(discord, content, options = {}) {
   }
 }
 
-function post(discord, message) {
-  if (!hasWebhook(discord)) return;
-  try {
-    const url = new URL(webhookUrl(discord));
+/**
+ * Low-level webhook request used by the logger, announcements and the
+ * webhook-only status panel. Resolves with { statusCode, body }.
+ *
+ * POST  <webhookUrl>?wait=true            -> create a message (returns it)
+ * PATCH <webhookUrl>/messages/<id>        -> edit a message created by this webhook
+ */
+function buildWebhookRequestUrl(discord, { messageId = null, wait = false } = {}) {
+  const raw = webhookUrl(discord);
+  if (!raw) throw new Error('No webhook URL configured');
+
+  const url = new URL(raw);
+  url.pathname = url.pathname.replace(/\/+$/, '');
+  if (messageId) {
+    url.pathname += `/messages/${encodeURIComponent(messageId)}`;
+  }
+  if (wait) url.searchParams.set('wait', 'true');
+  return url;
+}
+
+function requestWebhook(discord, { method = 'POST', messageId = null, wait = false, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    let url;
+    try {
+      url = buildWebhookRequestUrl(discord, { messageId, wait });
+    } catch (e) {
+      reject(e);
+      return;
+    }
+
     const protocol = url.protocol === 'https:' ? https : http;
-
-    const payload = JSON.stringify({
-      username: discord.username || 'AFK Bot',
-      ...message
-    });
-
+    const payload = body == null ? null : JSON.stringify(body);
     const options = {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        // Buffer.byteLength handles non-ASCII (e.g. usernames with accents/emoji)
-        'Content-Length': Buffer.byteLength(payload, 'utf8')
-      }
+      method,
+      headers: payload == null
+        ? {}
+        : {
+            'Content-Type': 'application/json',
+            // Buffer.byteLength handles non-ASCII (e.g. usernames with accents/emoji)
+            'Content-Length': Buffer.byteLength(payload, 'utf8')
+          }
     };
 
     const req = protocol.request(url, options, (res) => {
-      res.resume();
-      if (res.statusCode >= 300) log('Discord', `Webhook rejected the message (HTTP ${res.statusCode})`);
+      const chunks = [];
+      let size = 0;
+      res.on('data', (chunk) => {
+        size += chunk.length;
+        if (size <= 1024 * 1024) chunks.push(chunk);
+      });
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let data = null;
+        if (text) {
+          try {
+            data = JSON.parse(text);
+          } catch (e) {
+            data = text;
+          }
+        }
+        resolve({ statusCode: res.statusCode, body: data });
+      });
     });
-    req.on('error', (e) => log('Discord', `Error sending webhook: ${e.message}`));
-    req.write(payload);
+
+    req.setTimeout(15000, () => req.destroy(new Error('Webhook request timed out')));
+    req.on('error', reject);
+    if (payload != null) req.write(payload);
     req.end();
+  });
+}
+
+function webhookErrorDetail(response) {
+  if (!response || !response.body) return '';
+  if (typeof response.body === 'string') return response.body.slice(0, 200);
+  return response.body.message || response.body.error || '';
+}
+
+function post(discord, message) {
+  if (!hasWebhook(discord)) return;
+  try {
+    const body = {
+      username: discord.username || 'AFK Bot',
+      ...message
+    };
+    requestWebhook(discord, { method: 'POST', body })
+      .then((res) => {
+        if (res.statusCode >= 300) {
+          const detail = webhookErrorDetail(res);
+          log('Discord', `Webhook rejected the message (HTTP ${res.statusCode}${detail ? `: ${detail}` : ''})`);
+        }
+      })
+      .catch((e) => log('Discord', `Error sending webhook: ${e.message}`));
   } catch (e) {
     log('Discord', `Webhook build error: ${e.message}`);
   }
 }
 
-module.exports = { send, announce, wants, isConfigured, setChannelSink };
+module.exports = {
+  send,
+  announce,
+  wants,
+  isConfigured,
+  setChannelSink,
+  hasWebhook,
+  webhookUrl,
+  requestWebhook
+};

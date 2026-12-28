@@ -79,6 +79,7 @@ const DEFAULTS = {
     textCommands: false,
     offlineAfterSeconds: 180,
     webhookUrl: '',
+    webhookPanel: true,
     events: {
       connect: true,
       disconnect: true,

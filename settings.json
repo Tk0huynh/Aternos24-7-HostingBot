@@ -98,6 +98,7 @@
     "textCommands": false,
     "offlineAfterSeconds": 180,
     "webhookUrl": "YOUR_DISCORD_WEBHOOK_URL_HERE",
+    "webhookPanel": true,
     "events": {
       "connect": true,
       "disconnect": true,
