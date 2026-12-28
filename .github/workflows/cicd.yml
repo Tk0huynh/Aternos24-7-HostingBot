@@ -1,0 +1,153 @@
+name: CI/CD pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bot-cicd-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check code and deployment recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Check deployment shell script
+        run: |
+          bash -n scripts/deploy.sh
+          shellcheck scripts/deploy.sh
+          python3 -m unittest discover -s test -p 'test_*.py' -v
+      - name: Verify dependencies load without connecting a bot
+        run: node -e "require('mineflayer'); require('mineflayer-pathfinder'); require('minecraft-data')"
+
+  build:
+    name: Build and publish image
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Choose image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          tags: ${{ steps.image.outputs.name }}:sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to server
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      REGISTRY_USER: ${{ github.actor }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      IMAGE: ${{ needs.build.outputs.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Configure SSH and deploy
+        run: |
+          set -euo pipefail
+          latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$latest_sha" != "$GITHUB_SHA" ]]; then
+            echo '::notice::A newer commit is on main; skip this outdated deployment.'
+            echo 'Skipped: main has a newer commit.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for key in VPS_HOST VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing secret: $key"
+              exit 1
+            fi
+          done
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$VPS_PORT" =~ ^[0-9]+$ ]]
+          (( VPS_PORT >= 1 && VPS_PORT <= 65535 ))
+          [[ "$REGISTRY_USER" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*$ ]]
+          [[ "$IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
+
+          install -d -m 700 "$RUNNER_TEMP/bot-ssh"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/bot-ssh/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' > "$RUNNER_TEMP/bot-ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/bot-ssh/key" "$RUNNER_TEMP/bot-ssh/known_hosts"
+          ssh_opts=(-i "$RUNNER_TEMP/bot-ssh/key" -o IdentitiesOnly=yes
+            -o BatchMode=yes -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=$RUNNER_TEMP/bot-ssh/known_hosts"
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+          target="$VPS_USER@$VPS_HOST"
+          remote_dir=''
+          cleanup() {
+            if [[ "$remote_dir" =~ ^/tmp/aternos-deploy\.[a-zA-Z0-9]+$ ]]; then
+              ssh "${ssh_opts[@]}" -p "$VPS_PORT" "$target" \
+                "rm -f '$remote_dir/deploy.sh'; rmdir '$remote_dir'" || true
+            fi
+            rm -f "$RUNNER_TEMP/bot-ssh/key" "$RUNNER_TEMP/bot-ssh/known_hosts"
+          }
+          trap 'cleanup' EXIT
+          remote_dir=$(ssh "${ssh_opts[@]}" -p "$VPS_PORT" "$target" \
+            'mktemp -d /tmp/aternos-deploy.XXXXXXXXXX')
+          [[ "$remote_dir" =~ ^/tmp/aternos-deploy\.[a-zA-Z0-9]+$ ]]
+          scp "${ssh_opts[@]}" -P "$VPS_PORT" scripts/deploy.sh "$target:$remote_dir/deploy.sh"
+          printf '%s' "$REGISTRY_TOKEN" | ssh "${ssh_opts[@]}" -p "$VPS_PORT" "$target" \
+            "bash '$remote_dir/deploy.sh' '$IMAGE' '$REGISTRY_USER'"
+          echo "Deployed immutable image: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
