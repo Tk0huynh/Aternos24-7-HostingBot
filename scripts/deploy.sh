@@ -34,7 +34,8 @@ managed() {
 }
 
 # Invoked indirectly by the EXIT trap, including failures during the switch.
-# shellcheck disable=SC2329
+# ShellCheck 0.9 reports SC2317 here; newer versions report SC2329 instead.
+# shellcheck disable=SC2317,SC2329
 cleanup() {
   local result=$?
   trap - EXIT INT TERM HUP
