@@ -33,9 +33,6 @@ managed() {
   [[ "$(docker inspect --format "{{index .Config.Labels \"$label\"}}" "$1")" == true ]]
 }
 
-# Invoked indirectly by the EXIT trap, including failures during the switch.
-# ShellCheck 0.9 reports SC2317 here; newer versions report SC2329 instead.
-# shellcheck disable=SC2317,SC2329
 cleanup() {
   local result=$?
   trap - EXIT INT TERM HUP
@@ -74,7 +71,6 @@ trap 'cleanup' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-# Refuse to take over an unrelated container sharing our name.
 for candidate in "$container" "$previous"; do
   if exists "$candidate" && ! managed "$candidate"; then
     echo "Container $candidate was not created by this workflow; migrate it explicitly first." >&2
@@ -90,7 +86,6 @@ rm -f -- "$registry_config/config.json"
 rmdir -- "$registry_config"
 registry_config=''
 
-# These commands do not log in a Minecraft player. The old bot is still running.
 docker run --rm --network none --entrypoint node \
   --mount "type=bind,source=$deploy_dir/settings.json,target=/app/settings.json,readonly" \
   "$image" scripts/preflight.js
