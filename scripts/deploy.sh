@@ -127,7 +127,10 @@ docker run -d --name "$container" \
   --mount "type=bind,source=$deploy_dir/settings.json,target=/app/settings.json,readonly" \
   "$image" >/dev/null
 
-deadline=$((SECONDS + 300))
+readiness_started=$SECONDS
+deadline=$((readiness_started + 300))
+next_report=$SECONDS
+echo 'Waiting up to 300 seconds for Minecraft readiness; status is printed every 15 seconds.'
 while (( SECONDS < deadline )); do
   if docker exec "$container" node scripts/healthcheck.js --ready; then
     # Preserve the previous container (stopped, restart=no) for inspection.
@@ -135,6 +138,11 @@ while (( SECONDS < deadline )); do
     committed=1
     echo 'Deployment ready: bot connected or verified players online in player-aware mode for at least 15 seconds.'
     exit 0
+  fi
+  if (( SECONDS >= next_report )); then
+    echo "Readiness: waiting $((SECONDS - readiness_started))s / 300s"
+    docker exec "$container" node scripts/healthcheck.js --status || true
+    next_report=$((SECONDS + 15))
   fi
   if [[ "$(docker inspect --format '{{.RestartCount}}' "$container")" -ge 2 ]]; then
     echo 'The new application is repeatedly restarting.' >&2

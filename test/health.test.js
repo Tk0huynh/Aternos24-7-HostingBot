@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isHealthy } = require('../scripts/healthcheck');
+const { isHealthy, summarize } = require('../scripts/healthcheck');
 const { createTracker, track, stalled } = require('../scripts/supervisor');
 const { validateSettings, probe } = require('../scripts/preflight');
 const net = require('node:net');
@@ -36,6 +36,16 @@ test('missing, malformed, future and stale status cannot pass health checks', ()
     assert.equal(isHealthy(status, false, 1000), false);
   }
   assert.equal(isHealthy({ timestamp: 1000, connected: true, readySince: null }, true, 1000), false);
+});
+
+test('workflow diagnostics show connection progress without dumping arbitrary status fields', () => {
+  const report = summarize({ timestamp: 1000, connected: false, reconnectAttempts: 3,
+    password: 'test-private-value', readySince: null }, 2000);
+  assert.equal(report.phase, 'connecting');
+  assert.equal(report.ready, false);
+  assert.equal(report.reconnectAttempts, 3);
+  assert.equal(report.heartbeatAgeSeconds, 1);
+  assert.equal(JSON.stringify(report).includes('test-private-value'), false);
 });
 
 test('a stalled event loop is detected independently of reconnect state', () => {
