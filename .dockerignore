@@ -7,3 +7,9 @@ node_modules
 .DS_Store
 Thumbs.db
 README.md
+settings.json
+settings.json.*
+launcher_accounts.json
+.github
+docs
+test
