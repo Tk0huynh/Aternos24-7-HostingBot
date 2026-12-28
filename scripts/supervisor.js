@@ -3,30 +3,46 @@
 const { fork } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { STATUS_PATH } = require('./healthcheck');
+const { STATUS_PATH, isWaitingForPlayers } = require('./healthcheck');
 
 function createTracker(now = Date.now()) {
-  return { lastHeartbeat: now, lastProgress: now, signature: null, readySince: null };
+  return { lastHeartbeat: now, lastProgress: now, signature: null, readySince: null,
+    stopped: false, yielded: false };
 }
 
 function track(tracker, message, now = Date.now()) {
   if (message.type !== 'bot-health' || typeof message.connected !== 'boolean' ||
       !Number.isInteger(message.reconnectAttempts)) return null;
   tracker.lastHeartbeat = now;
-  const signature = `${message.connected}:${message.reconnectAttempts}`;
+  tracker.stopped = message.stopped === true;
+  tracker.yielded = message.yielded === true;
+  const status = {
+    timestamp: now,
+    connected: message.connected,
+    stopped: tracker.stopped,
+    yielded: tracker.yielded,
+    playersKnown: message.playersKnown === true,
+    playersOnline: Number.isInteger(message.playersOnline) ? message.playersOnline : 0,
+    lastPingAt: Number.isFinite(message.lastPingAt) ? message.lastPingAt : 0,
+    pingHealthy: message.pingHealthy === true
+  };
+  // Successful and failed server pings both show the player guard is working.
+  const signature = `${message.connected}:${message.reconnectAttempts}:${status.stopped}:${status.yielded}:${status.lastPingAt}`;
   if (signature !== tracker.signature) {
     tracker.lastProgress = now;
     tracker.signature = signature;
   }
-  tracker.readySince = message.connected ? (tracker.readySince ?? now) : null;
-  return { timestamp: now, connected: message.connected, readySince: tracker.readySince };
+  const available = !status.stopped && (status.connected || isWaitingForPlayers(status, now));
+  tracker.readySince = available ? (tracker.readySince ?? now) : null;
+  return { ...status, readySince: tracker.readySince };
 }
 
 function stalled(tracker, now = Date.now()) {
   // Allow the application's 150s connection timeout and 120s retry backoff.
   if (now - tracker.lastHeartbeat > 90000) return 'Bot event loop stopped responding';
-  if (tracker.readySince === null && now - tracker.lastProgress > 420000) {
-    return 'Bot reconnect loop stopped making progress';
+  if (!tracker.stopped && tracker.readySince === null && now - tracker.lastProgress > 420000) {
+    return tracker.yielded ? 'Player-aware checks stopped making progress' :
+      'Bot reconnect loop stopped making progress';
   }
   return null;
 }

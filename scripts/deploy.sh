@@ -133,7 +133,7 @@ while (( SECONDS < deadline )); do
     # Preserve the previous container (stopped, restart=no) for inspection.
     printf '%s\n' "$image" > "$deploy_dir/current-image"
     committed=1
-    echo 'Deployment ready: the bot spawned and stayed connected for at least 15 seconds.'
+    echo 'Deployment ready: bot connected or verified players online in player-aware mode for at least 15 seconds.'
     exit 0
   fi
   if [[ "$(docker inspect --format '{{.RestartCount}}' "$container")" -ge 2 ]]; then

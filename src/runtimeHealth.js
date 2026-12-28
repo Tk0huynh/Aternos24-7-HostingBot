@@ -9,7 +9,13 @@ function report() {
     type: 'bot-health',
     timestamp: Date.now(),
     connected: botState.connected,
-    reconnectAttempts: botState.reconnectAttempts
+    reconnectAttempts: botState.reconnectAttempts,
+    stopped: botState.stopped === true,
+    yielded: botState.yielded === true,
+    playersKnown: botState.playersKnown === true,
+    playersOnline: botState.playersOnline,
+    lastPingAt: botState.lastPingAt,
+    pingHealthy: !botState.pingError
   }, () => {});
 }
 

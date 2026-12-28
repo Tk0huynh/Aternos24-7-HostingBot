@@ -55,6 +55,64 @@ test('a dead reconnect loop restarts, while continuing retries during an outage 
   assert.equal(track(tracker, { type: 'unexpected' }, 430000), null);
 });
 
+function waitingMessage(now) {
+  return { type: 'bot-health', connected: false, reconnectAttempts: 0,
+    yielded: true, stopped: false, playersKnown: true, playersOnline: 1,
+    lastPingAt: now, pingHealthy: true };
+}
+
+test('player-aware mode can become ready when it leaves before the first heartbeat', () => {
+  const tracker = createTracker(1000);
+  let status = track(tracker, waitingMessage(1000), 1000);
+  assert.equal(isHealthy(status, true, 1000), false);
+  status = track(tracker, waitingMessage(16000), 16000);
+  assert.equal(isHealthy(status, true, 16000), true);
+  assert.equal(status.connected, false);
+});
+
+test('readiness rejects an unverified wait, a failed or stale ping, or a manual stop', () => {
+  for (const invalid of [{ playersKnown: false }, { playersOnline: 0 },
+    { lastPingAt: 0 }, { lastPingAt: 1000 }, { lastPingAt: 101000 },
+    { pingHealthy: false }, { stopped: true }]) {
+    const status = { ...waitingMessage(100000), timestamp: 100000,
+      readySince: 80000, ...invalid };
+    assert.equal(isHealthy(status, true, 100000), false, JSON.stringify(invalid));
+  }
+  const tracker = createTracker(1000);
+  track(tracker, waitingMessage(1000), 1000);
+  const status = track(tracker, { ...waitingMessage(16000), pingHealthy: false }, 16000);
+  assert.equal(status.readySince, null);
+});
+
+test('active player checks and a manual pause do not trigger reconnect recovery', () => {
+  for (const mode of ['yielded', 'stopped']) {
+    const tracker = createTracker(1000);
+    for (let now = 1000; now <= 501000; now += 5000) {
+      const message = mode === 'yielded' ? waitingMessage(now) :
+        { type: 'bot-health', connected: false, reconnectAttempts: 0, stopped: true };
+      track(tracker, message, now);
+      assert.equal(stalled(tracker, now), null, mode);
+    }
+    assert.match(stalled(tracker, 592000), /event loop/);
+  }
+});
+
+test('a player guard that stops pinging is restarted even if heartbeats continue', () => {
+  const tracker = createTracker(1000);
+  for (let now = 1000; now <= 426000; now += 5000) {
+    track(tracker, waitingMessage(1000), now);
+  }
+  assert.match(stalled(tracker, 426000), /Player-aware checks/);
+});
+
+test('resuming from a manual stop restores detection of a stuck reconnect loop', () => {
+  const tracker = createTracker(1000);
+  track(tracker, { type: 'bot-health', connected: false, reconnectAttempts: 0, stopped: true }, 1000);
+  const resumed = { type: 'bot-health', connected: false, reconnectAttempts: 0, stopped: false };
+  for (let now = 501000; now <= 926000; now += 5000) track(tracker, resumed, now);
+  assert.match(stalled(tracker, 926000), /reconnect loop/);
+});
+
 function settings() {
   return { server: { ip: 'minecraft.test', port: 25565 },
     'bot-account': { username: 'AFK_Bot', type: 'offline' } };
