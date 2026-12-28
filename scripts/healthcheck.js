@@ -26,13 +26,29 @@ function isHealthy(status, ready = false, now = Date.now()) {
     status.readySince <= now && now - status.readySince >= 15000;
 }
 
+function summarize(status, now = Date.now()) {
+  return {
+    healthy: isHealthy(status, false, now),
+    ready: isHealthy(status, true, now),
+    phase: status.stopped === true ? 'stopped' : status.connected === true ? 'connected' :
+      status.yielded === true ? 'waiting-for-players' : 'connecting',
+    reconnectAttempts: Number.isInteger(status.reconnectAttempts) ? status.reconnectAttempts : 0,
+    heartbeatAgeSeconds: Number.isFinite(status.timestamp) ?
+      Math.max(0, Math.floor((now - status.timestamp) / 1000)) : null
+  };
+}
+
 if (require.main === module) {
   try {
     const status = JSON.parse(fs.readFileSync(STATUS_PATH, 'utf8'));
+    if (process.argv.includes('--status')) console.log(JSON.stringify(summarize(status)));
     process.exitCode = isHealthy(status, process.argv.includes('--ready')) ? 0 : 1;
   } catch {
+    if (process.argv.includes('--status')) {
+      console.log(JSON.stringify({ healthy: false, ready: false, phase: 'status-unavailable' }));
+    }
     process.exitCode = 1;
   }
 }
 
-module.exports = { isHealthy, isWaitingForPlayers, STATUS_PATH };
+module.exports = { isHealthy, isWaitingForPlayers, summarize, STATUS_PATH };

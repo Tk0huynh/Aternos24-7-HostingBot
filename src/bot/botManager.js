@@ -438,7 +438,25 @@ class BotManager extends EventEmitter {
     bot.on('error', (err) => {
       const msg = (err && err.message) || '';
       log('Bot', `Error: ${msg}`);
-      // Don't reconnect on error - the 'end' event handles it
+      // Auto-version ping failures can emit error without ending the main
+      // connection. Retire that attempt instead of waiting the full 150s.
+      if (this.bot !== bot || botState.connected || botState.stopped ||
+          botState.yielded || this.isReconnecting) return;
+
+      const utils = cfg.utils || {};
+      if (utils['auto-reconnect']) {
+        // Schedule first: end() may synchronously emit end or another error.
+        this.scheduleReconnect();
+      } else {
+        this.clearBotTimeouts();
+        botState.stopped = true;
+        this.emit('status');
+      }
+      try {
+        bot.end('Connection error');
+      } catch (e) {
+        log('Cleanup', `Error closing failed connection: ${e.message}`);
+      }
     });
   }
 
@@ -448,13 +466,12 @@ class BotManager extends EventEmitter {
       return;
     }
 
-    this.clearBotTimeouts();
-
     // Don't stack reconnects if one is already pending
     if (this.isReconnecting) {
       log('Bot', 'Reconnect already scheduled, skipping duplicate.');
       return;
     }
+    this.clearBotTimeouts();
     this.isReconnecting = true;
     botState.reconnectAttempts++;
 

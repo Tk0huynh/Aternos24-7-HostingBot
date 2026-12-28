@@ -19,6 +19,7 @@ function track(tracker, message, now = Date.now()) {
   const status = {
     timestamp: now,
     connected: message.connected,
+    reconnectAttempts: message.reconnectAttempts,
     stopped: tracker.stopped,
     yielded: tracker.yielded,
     playersKnown: message.playersKnown === true,
