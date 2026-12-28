@@ -21,6 +21,9 @@ COPY . .
 
 USER node
 
-# Start Node directly (not via npm) so SIGTERM reaches the process
-# and the bot shuts down cleanly during redeploys.
-CMD ["node", "index.js"]
+# The supervisor restarts the container if the bot stops reporting progress.
+# No HTTP port is needed; health checks read a local status file.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=3 \
+  CMD ["node", "scripts/healthcheck.js"]
+
+CMD ["node", "scripts/supervisor.js"]
