@@ -8,6 +8,7 @@
 FROM node:22-slim
 
 ENV NODE_ENV=production
+ENV BOT_DATA_DIR=/app/data
 
 WORKDIR /app
 
@@ -18,7 +19,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # 2) Copy the application source
 COPY . .
-
+RUN install -d -m 0750 -o node -g node /app/data
 USER node
 
 # The supervisor restarts the container if the bot stops reporting progress.

@@ -12,8 +12,8 @@
  * (DISCORD_STATUS_WEBHOOK_URL / statusWebhookUrl), so channels stay clean.
  * Controls stay in the console (connect / disconnect / playermode on|off ...).
  *
- * The message ID is remembered in .webhook-panel.json so a restart edits the
- * existing panel instead of posting a new one (if the file/host disk persists).
+ * The message ID is remembered under BOT_DATA_DIR (data/ locally). Docker
+ * mounts that directory on a persistent volume so replacements reuse the panel.
  * If the saved message was deleted, a new panel is posted automatically.
  */
 const fs = require('fs');
@@ -23,7 +23,10 @@ const { log } = require('../utils/logger');
 const { buildPanelPayload } = require('./panel');
 const discordNotify = require('../notifications/discord');
 
-const DEFAULT_STATE_PATH = path.join(__dirname, '..', '..', '.webhook-panel.json');
+const DEFAULT_STATE_PATH = path.join(
+  process.env.BOT_DATA_DIR || path.join(__dirname, '..', '..', 'data'),
+  '.webhook-panel.json'
+);
 const MIN_UPDATE_INTERVAL_MS = 2000;
 const WEBHOOK_FOOTER = 'Aternos AFK Bot • Webhook Panel (read-only)';
 const WEBHOOK_CONTROLS =
@@ -76,12 +79,17 @@ function createWebhookPanel({ config, control, statePath = DEFAULT_STATE_PATH })
   }
 
   function saveState(id) {
+    const temporaryPath = `${statePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
     try {
+      fs.mkdirSync(path.dirname(statePath), { recursive: true, mode: 0o700 });
       fs.writeFileSync(
-        statePath,
-        JSON.stringify({ hash: webhookHash, messageId: String(id), updatedAt: new Date().toISOString() }, null, 2)
+        temporaryPath,
+        JSON.stringify({ hash: webhookHash, messageId: String(id), updatedAt: new Date().toISOString() }, null, 2),
+        { mode: 0o600 }
       );
+      fs.renameSync(temporaryPath, statePath);
     } catch (err) {
+      try { fs.unlinkSync(temporaryPath); } catch { /* No temporary file to remove. */ }
       log('Discord', `Could not save webhook panel state (${statePath}): ${err.message}`);
     }
   }

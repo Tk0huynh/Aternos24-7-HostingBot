@@ -13,3 +13,5 @@ launcher_accounts.json
 .github
 docs
 test
+data/
+.webhook-panel.json

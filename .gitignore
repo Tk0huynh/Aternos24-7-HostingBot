@@ -4,6 +4,7 @@ node_modules/
 .DS_Store
 Thumbs.db
 .webhook-panel.json
+/data/
 settings.json.*
 __pycache__/
 docs
