@@ -34,6 +34,8 @@ managed() {
   [[ "$(docker inspect --format "{{index .Config.Labels \"$label\"}}" "$1")" == true ]]
 }
 
+# Keep this tool directive: cleanup is invoked indirectly by the EXIT trap.
+# shellcheck disable=SC2317,SC2329
 cleanup() {
   local result=$?
   trap - EXIT INT TERM HUP
