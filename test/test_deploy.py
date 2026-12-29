@@ -24,6 +24,17 @@ cmd=a[0]
 if cmd=='login':
     sys.stdin.read(); done()
 if cmd=='pull': done(1 if os.environ.get('FAIL_PULL') else 0)
+if cmd=='volume':
+    volumes=s.setdefault('volumes',{})
+    name=a[-1]
+    if a[1]=='inspect':
+        volume=volumes.get(name)
+        if volume is None: done(1)
+        if '--format' in a: print('true' if volume.get('managed') else '<no value>')
+        done()
+    if a[1]=='create':
+        volumes[name]={'managed':True}
+        print(name); done()
 if cmd in ('inspect','container'):
     name=a[-1]; key,c=find(name)
     if c is None: done(1)
@@ -35,11 +46,15 @@ if cmd in ('inspect','container'):
     done()
 if cmd=='run':
     if '--rm' in a:
+        if '-e' in a and os.environ.get('FAIL_DATA_CHECK'): done(1)
         done(1 if os.environ.get('FAIL_PREFLIGHT') else 0)
     if os.environ.get('FAIL_RUN'): done(1)
     name=a[a.index('--name')+1]
     if name in s['containers']: done(1)
-    s['containers'][name]={'id':'new-id','running':True,'restart':'unless-stopped','managed':True}
+    s['created']=s.get('created',0)+1
+    cid='new-id' if s['created']==1 else 'new-id-'+str(s['created'])
+    mounts=[a[i+1] for i,value in enumerate(a) if value=='--mount']
+    s['containers'][name]={'id':cid,'running':True,'restart':'unless-stopped','managed':True,'mounts':mounts}
     done()
 if cmd=='exec': done(1 if os.environ.get('FAIL_READY') else 0)
 if cmd=='update':
@@ -62,7 +77,7 @@ raise SystemExit('Unexpected fake Docker invocation: '+repr(a))
 
 @unittest.skipUnless(shutil.which('bash') and shutil.which('flock'), 'Linux bash/flock required')
 class DeployTests(unittest.TestCase):
-    def run_deploy(self, existing=True, initial=None, **flags):
+    def run_deploy(self, existing=True, initial=None, initial_volumes=None, deployments=1, **flags):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             (root/'settings.json').write_text('{}')
@@ -72,7 +87,7 @@ class DeployTests(unittest.TestCase):
                 containers['aternos-afk-bot']={'id':'old-id','running':True,'restart':'unless-stopped','managed':True}
             if initial is not None:
                 containers=initial
-            state.write_text(json.dumps({'containers':containers,'commands':[]}))
+            state.write_text(json.dumps({'containers':containers,'commands':[],'volumes':initial_volumes or {}}))
             binary=root/'bin'
             binary.mkdir()
             docker=binary/'docker'
@@ -86,9 +101,11 @@ class DeployTests(unittest.TestCase):
                 docker.write_text(FAKE_DOCKER.replace("c.get('restarts',0)", "s.get('force_restarts',0)"))
             env={**os.environ,'PATH':str(binary)+os.pathsep+os.environ['PATH'],
                  'BOT_DEPLOY_DIR':str(root),'FAKE_DOCKER_STATE':str(state),**flags}
-            result=subprocess.run(['bash',str(Path(__file__).resolve().parents[1]/'scripts/deploy.sh'),
-                'ghcr.io/example/bot@sha256:'+'a'*64,'example'],input='temporary-token',
-                text=True,capture_output=True,env=env,timeout=15)
+            for _ in range(deployments):
+                result=subprocess.run(['bash',str(Path(__file__).resolve().parents[1]/'scripts/deploy.sh'),
+                    'ghcr.io/example/bot@sha256:'+'a'*64,'example'],input='temporary-token',
+                    text=True,capture_output=True,env=env,timeout=20)
+                if result.returncode: break
             return result,json.loads(state.read_text()),(root/'current-image').exists()
 
     def assert_old_running(self,state):
@@ -155,6 +172,33 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(state['containers']['aternos-afk-bot']['id'],'old-id')
         self.assertFalse(state['containers']['aternos-afk-bot']['running'])
         self.assertEqual(state['containers']['aternos-afk-bot']['restart'],'no')
+
+    def test_same_data_volume_is_reused_after_replacing_a_container(self):
+        result,state,committed=self.run_deploy(deployments=2)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue(committed)
+        self.assertEqual(len(state['volumes']),1)
+        creates=[a for a in state['commands'] if a[:2]==['volume','create']]
+        self.assertEqual(len(creates),1)
+        mount='type=volume,source=aternos-afk-bot-data,target=/app/data'
+        for name in ['aternos-afk-bot','aternos-afk-bot-previous']:
+            self.assertIn(mount,state['containers'][name]['mounts'])
+        self.assertFalse(any(a[:2]==['volume','rm'] for a in state['commands']))
+
+    def test_unwritable_data_volume_keeps_existing_bot_running(self):
+        result,state,committed=self.run_deploy(FAIL_DATA_CHECK='1')
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse(committed)
+        self.assert_old_running(state)
+        self.assertFalse(any(a[0]=='stop' for a in state['commands']))
+
+    def test_unmanaged_data_volume_is_never_adopted(self):
+        initial={'aternos-afk-bot-data':{'managed':False}}
+        result,state,_=self.run_deploy(initial_volumes=initial)
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(state['volumes'],initial)
+        self.assert_old_running(state)
+        self.assertFalse(any(a[0]=='stop' for a in state['commands']))
 
 if __name__=='__main__':
     unittest.main()

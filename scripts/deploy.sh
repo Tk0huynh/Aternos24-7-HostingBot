@@ -7,6 +7,7 @@ registry_user=${2:?Expected GitHub registry username}
 deploy_dir=${BOT_DEPLOY_DIR:-/opt/aternos-afk-bot}
 container=aternos-afk-bot
 previous=aternos-afk-bot-previous
+data_volume=aternos-afk-bot-data
 label=io.aternos-afk.managed
 registry_config=''
 switched=0
@@ -33,8 +34,7 @@ managed() {
   [[ "$(docker inspect --format "{{index .Config.Labels \"$label\"}}" "$1")" == true ]]
 }
 
-# Invoked indirectly by the EXIT trap, including failures during the switch.
-# ShellCheck 0.9 reports SC2317 here; newer versions report SC2329 instead.
+# Keep this tool directive: cleanup is invoked indirectly by the EXIT trap.
 # shellcheck disable=SC2317,SC2329
 cleanup() {
   local result=$?
@@ -74,7 +74,6 @@ trap 'cleanup' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-# Refuse to take over an unrelated container sharing our name.
 for candidate in "$container" "$previous"; do
   if exists "$candidate" && ! managed "$candidate"; then
     echo "Container $candidate was not created by this workflow; migrate it explicitly first." >&2
@@ -90,13 +89,26 @@ rm -f -- "$registry_config/config.json"
 rmdir -- "$registry_config"
 registry_config=''
 
-# These commands do not log in a Minecraft player. The old bot is still running.
 docker run --rm --network none --entrypoint node \
   --mount "type=bind,source=$deploy_dir/settings.json,target=/app/settings.json,readonly" \
   "$image" scripts/preflight.js
 docker run --rm --entrypoint node \
   --mount "type=bind,source=$deploy_dir/settings.json,target=/app/settings.json,readonly" \
   "$image" scripts/preflight.js --connect
+
+# Keep panel message IDs outside the image/container, including during rollback.
+if docker volume inspect "$data_volume" >/dev/null 2>&1; then
+  [[ "$(docker volume inspect --format "{{index .Labels \"$label\"}}" "$data_volume")" == true ]] || {
+    echo "Volume $data_volume is not managed by this workflow; inspect it before adopting it." >&2
+    exit 1
+  }
+else
+  docker volume create --label "$label=true" "$data_volume" >/dev/null
+fi
+
+docker run --rm --network none --entrypoint node \
+  --mount "type=volume,source=$data_volume,target=/app/data" \
+  "$image" -e "const fs = require('node:fs'); const dir = fs.mkdtempSync('/app/data/.write-check-'); try { fs.writeFileSync(dir + '/test', 'ok'); } finally { fs.rmSync(dir, { recursive: true, force: true }); } console.log('Persistent data volume is writable.');"
 
 if exists "$previous"; then
   # Backups must never be running concurrently with the active player.
@@ -125,6 +137,7 @@ docker run -d --name "$container" \
   --restart unless-stopped --stop-timeout 20 \
   --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
   --mount "type=bind,source=$deploy_dir/settings.json,target=/app/settings.json,readonly" \
+  --mount "type=volume,source=$data_volume,target=/app/data" \
   "$image" >/dev/null
 
 readiness_started=$SECONDS
